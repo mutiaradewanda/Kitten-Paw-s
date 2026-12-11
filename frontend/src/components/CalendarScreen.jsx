@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { getDaysInMonth, getMonthNameId } from '../api.js';
+import { getDaysInMonth, getMonthNameId, getWibNowParts } from '../api.js';
 
 export function CalendarScreen({
   year,
@@ -29,7 +29,12 @@ export function CalendarScreen({
   const nextM = month === 12 ? 1 : month + 1;
   const nextY = month === 12 ? year + 1 : year;
 
+  const wibNow = getWibNowParts();
   const selectedIso = `${year}-${String(month).padStart(2, '0')}-${String(selectedDay).padStart(2, '0')}`;
+  const isToday = selectedIso === wibNow.wibDate;
+  const isCurrentMonth = year === wibNow.year && month === wibNow.month;
+  const dayTitle = isToday ? 'Hari Ini' : `Tugas tgl ${selectedDay} ${getMonthNameId(month)}`;
+  const monthTitle = isCurrentMonth ? 'Bulan Ini' : `Semua Tugas ${getMonthNameId(month)}`;
   const visibleTasks = filterMode === 'day'
     ? monthTasks.filter((t) => t.deadlineDate === selectedIso)
     : monthTasks;
@@ -116,15 +121,10 @@ export function CalendarScreen({
           })}
         </div>
 
-        <div className="cal-legend" aria-hidden="true">
-          <span className="legend-item"><span className="legend-dot legend-red" /> Deadline aktif</span>
-          <span className="legend-item"><span className="legend-dot legend-green" /> Selesai</span>
-        </div>
-
         <div className="cal-tasks-section">
           <div className="cal-tasks-head">
             <h2 className="cal-tasks-title">
-              {filterMode === 'day' ? `Tugas tgl ${selectedDay} ${getMonthNameId(month)}` : `Semua Tugas ${getMonthNameId(month)}`}
+              {filterMode === 'day' ? dayTitle : monthTitle}
             </h2>
             <div className="cal-filter-group">
               <button

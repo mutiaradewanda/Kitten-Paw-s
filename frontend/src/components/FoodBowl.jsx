@@ -2,7 +2,7 @@
  * Interactive cat food bowl with floating food bubble when stock > 0
  * and smooth kibble pouring animation on click.
  */
-export function FoodBowl({ foodStock, isPouring, onClickBowl }) {
+export function FoodBowl({ foodStock, isPouring, isEating = false, onClickBowl }) {
   const hasFood = foodStock > 0;
 
   return (
@@ -49,8 +49,8 @@ export function FoodBowl({ foodStock, isPouring, onClickBowl }) {
         {/* Food bowl SVG */}
         <svg className="food-bowl-svg" width="66" height="40" viewBox="0 0 66 40" fill="none" aria-hidden="true">
           <ellipse cx="33" cy="34" rx="28" ry="4.5" fill="rgba(74, 46, 32, 0.18)" />
-          {/* Kibble pile inside bowl when pouring or fed */}
-          {(hasFood || isPouring) && (
+          {/* Kibble pile inside bowl when pouring, eating, or has stock */}
+          {(hasFood || isPouring || isEating) && (
             <g>
               <ellipse cx="33" cy="17" rx="18" ry="6" fill="#9A6633" />
               <circle cx="25" cy="16" r="2.4" fill="#7A4C22" />

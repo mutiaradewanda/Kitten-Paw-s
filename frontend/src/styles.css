@@ -630,8 +630,8 @@ button {
 /* Unified 2D Cat Rig & Smooth Posture Transitions */
 .cat-actor-track {
   position: relative;
-  z-index: 5;
-  transition: transform 700ms cubic-bezier(0.22, 1, 0.36, 1);
+  z-index: 100;
+  transform-origin: center bottom;
   will-change: transform;
 }
 
@@ -737,6 +737,56 @@ button {
 .cat-rig-state-walk .rig-leg-back-near {
   transform-origin: 60px 69px;
   animation: leg-stride-b 0.56s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+
+/* RUN: energetic dash to chase & fetch the toy ball */
+.cat-rig-state-run .rig-body-pose {
+  transform-origin: 80px 70px;
+  transform: translate(2px, 1px) rotate(3deg);
+}
+
+.cat-rig-state-run .rig-body-breathe,
+.cat-rig-state-run .rig-head-bob {
+  animation: run-bob 0.30s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+
+.cat-rig-state-run .rig-tail-pivot {
+  transform: translate(-2px, -3px) rotate(22deg);
+}
+
+.cat-rig-state-run .rig-leg-front-near {
+  transform-origin: 108px 68px;
+  animation: leg-run-a 0.30s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+
+.cat-rig-state-run .rig-leg-back-far {
+  transform-origin: 48px 68px;
+  animation: leg-run-a 0.30s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+
+.cat-rig-state-run .rig-leg-front-far {
+  transform-origin: 96px 68px;
+  animation: leg-run-b 0.30s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+
+.cat-rig-state-run .rig-leg-back-near {
+  transform-origin: 60px 69px;
+  animation: leg-run-b 0.30s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+
+@keyframes run-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
+
+@keyframes leg-run-a {
+  0%, 100% { transform: rotate(-22deg); }
+  50% { transform: rotate(24deg); }
+}
+
+@keyframes leg-run-b {
+  0%, 100% { transform: rotate(22deg); }
+  50% { transform: rotate(-24deg); }
 }
 
 @keyframes walk-bob {
@@ -944,7 +994,7 @@ button {
   position: absolute;
   right: 8px;
   bottom: 4px;
-  z-index: 6;
+  z-index: 102;
 }
 
 .food-bowl-btn {
@@ -1024,6 +1074,53 @@ button {
 @keyframes kibble-drop {
   0% { transform: translateY(0); opacity: 1; }
   100% { transform: translateY(36px); opacity: 0; }
+}
+
+/* Toy Yarn Ball (Interactive Fetch) */
+.play-ball-anchor {
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  z-index: 8;
+  pointer-events: none;
+}
+
+.play-ball-shadow {
+  position: absolute;
+  bottom: 4px;
+  left: 0;
+  width: 24px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(58, 40, 32, 0.24);
+  pointer-events: none;
+}
+
+.play-ball-btn {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  display: inline-flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 4px;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: grab;
+  transition: filter 120ms ease;
+}
+
+.play-ball-btn:hover {
+  filter: brightness(1.06);
+}
+
+.play-ball-btn.is-dragging {
+  cursor: grabbing;
+}
+
+.play-ball-svg {
+  display: block;
+  filter: drop-shadow(0 2px 4px rgba(74, 46, 32, 0.22));
 }
 
 .food-stock-pill {

@@ -7,11 +7,79 @@ import { DailyFormScreen } from './components/DailyFormScreen.jsx';
 import { CalendarScreen } from './components/CalendarScreen.jsx';
 import { NotesScreen } from './components/NotesScreen.jsx';
 
+const CAT_EAT_DURATION_MS = 15 * 60 * 1000;      // 15 menit makan
+const CAT_STRETCH_DURATION_MS = 5 * 1000;        // 5 detik stretching
+const CAT_NAP_DURATION_MS = 3 * 60 * 60 * 1000;  // 3 jam tidur
+const CAT_SCHEDULE_KEY = 'miaw_cat_schedule_v1';
+const LEGACY_EATING_KEY = 'miaw_cat_eating_until';
+
+function saveCatSchedule(schedule) {
+  try {
+    if (!schedule) {
+      window.localStorage.removeItem(CAT_SCHEDULE_KEY);
+    } else {
+      window.localStorage.setItem(CAT_SCHEDULE_KEY, JSON.stringify(schedule));
+    }
+    window.localStorage.removeItem(LEGACY_EATING_KEY);
+  } catch {
+    // Ignore storage access errors
+  }
+}
+
+function resolveCatPhase(schedule, now = Date.now()) {
+  if (!schedule) return null;
+  if (schedule.eatingUntil && now < schedule.eatingUntil) return 'eat';
+  if (schedule.stretchingUntil && now < schedule.stretchingUntil) return 'stretch';
+  if (schedule.sleepingUntil && now < schedule.sleepingUntil) return 'sleep';
+  return null;
+}
+
+function getNextScheduleBoundary(schedule, now = Date.now()) {
+  if (!schedule) return null;
+  const boundaries = [
+    schedule.eatingUntil,
+    schedule.stretchingUntil,
+    schedule.sleepingUntil,
+  ].filter((ts) => Number.isFinite(ts) && ts > now);
+  return boundaries.length > 0 ? Math.min(...boundaries) : null;
+}
+
+function loadInitialCatSchedule() {
+  const now = Date.now();
+  try {
+    const raw = window.localStorage.getItem(CAT_SCHEDULE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && getNextScheduleBoundary(parsed, now)) {
+        return parsed;
+      }
+      window.localStorage.removeItem(CAT_SCHEDULE_KEY);
+    }
+    const legacyRaw = window.localStorage.getItem(LEGACY_EATING_KEY);
+    const legacyTs = Number(legacyRaw);
+    if (Number.isFinite(legacyTs) && legacyTs > now) {
+      const migrated = {
+        eatingUntil: legacyTs,
+        stretchingUntil: legacyTs + CAT_STRETCH_DURATION_MS,
+        sleepingUntil: legacyTs + CAT_STRETCH_DURATION_MS + CAT_NAP_DURATION_MS,
+      };
+      saveCatSchedule(migrated);
+      return migrated;
+    }
+    window.localStorage.removeItem(LEGACY_EATING_KEY);
+  } catch {
+    // Ignore storage access errors
+  }
+  return null;
+}
+
 export default function App() {
   const initialWib = getWibNowParts();
   const [activeTab, setActiveTab] = useState('home');
 
   const [catState, setCatState] = useState({ foodStock: 1, isMuted: false, lastFedAt: null });
+  const [catSchedule, setCatSchedule] = useState(loadInitialCatSchedule);
+  const [, setScheduleTick] = useState(0);
   const [notifications, setNotifications] = useState([]);
   const [formState, setFormState] = useState(null);
 
@@ -100,6 +168,67 @@ export default function App() {
     const res = await miawApi.feedCat();
     setCatState(res.catState);
   }
+
+  const updateCatSchedule = useCallback((nextSchedule) => {
+    setCatSchedule(nextSchedule);
+    saveCatSchedule(nextSchedule);
+  }, []);
+
+  // Setelah makan 15 menit -> stretching 5 detik -> tidur 3 jam
+  const startEatingSession = useCallback(() => {
+    const now = Date.now();
+    const eatingUntil = now + CAT_EAT_DURATION_MS;
+    const stretchingUntil = eatingUntil + CAT_STRETCH_DURATION_MS;
+    const sleepingUntil = stretchingUntil + CAT_NAP_DURATION_MS;
+    updateCatSchedule({ eatingUntil, stretchingUntil, sleepingUntil });
+  }, [updateCatSchedule]);
+
+  // Tidur santai 3 jam dalam rutinitas harian kucing
+  const startNapSession = useCallback(() => {
+    const now = Date.now();
+    updateCatSchedule({
+      eatingUntil: null,
+      stretchingUntil: null,
+      sleepingUntil: now + CAT_NAP_DURATION_MS,
+    });
+  }, [updateCatSchedule]);
+
+  // Saat kucing dibangunkan/dibelai ketika tidur: stretching 5 detik lalu bangun
+  const wakeUpCat = useCallback(() => {
+    const now = Date.now();
+    updateCatSchedule({
+      eatingUntil: null,
+      stretchingUntil: now + CAT_STRETCH_DURATION_MS,
+      sleepingUntil: null,
+    });
+  }, [updateCatSchedule]);
+
+  // Saat bola dilempar saat kucing tidur/stretching: langsung bangun untuk mengejar bola
+  const interruptForPlay = useCallback(() => {
+    updateCatSchedule(null);
+  }, [updateCatSchedule]);
+
+  useEffect(() => {
+    if (!catSchedule) return undefined;
+    const now = Date.now();
+    const nextBoundary = getNextScheduleBoundary(catSchedule, now);
+    if (!nextBoundary) {
+      updateCatSchedule(null);
+      return undefined;
+    }
+    const delay = Math.max(20, nextBoundary - now + 20);
+    const timerId = setTimeout(() => {
+      const current = Date.now();
+      if (!getNextScheduleBoundary(catSchedule, current)) {
+        updateCatSchedule(null);
+      } else {
+        setScheduleTick((n) => n + 1);
+      }
+    }, delay);
+    return () => clearTimeout(timerId);
+  }, [catSchedule, updateCatSchedule]);
+
+  const catPhase = resolveCatPhase(catSchedule);
 
   async function handleSubmitDailyForm(payload) {
     const res = await miawApi.submitDailyForm(payload);
@@ -291,9 +420,14 @@ export default function App() {
               {activeTab === 'home' && (
                 <HomeScreen
                   catState={catState}
+                  catPhase={catPhase}
                   notifications={notifications}
                   onToggleMute={handleToggleMute}
                   onFeedCat={handleFeedCat}
+                  onStartEating={startEatingSession}
+                  onStartNap={startNapSession}
+                  onWakeUpCat={wakeUpCat}
+                  onInterruptForPlay={interruptForPlay}
                   onGoToCalendar={handleGoToCalendar}
                   onError={(msg) => setErrorMessage(msg)}
                 />

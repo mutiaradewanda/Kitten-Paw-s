@@ -2,8 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { playMeowSound, playPourAndEatSound } from '../audio/catSounds.js';
 import { FoodBowl } from './FoodBowl.jsx';
 import { InteractiveCat2D } from './InteractiveCat2D.jsx';
+import { PlayBall } from './PlayBall.jsx';
 import { WibWallClock } from './WibWallClock.jsx';
 import { SoundIconSvg } from './CatScenes.jsx';
+
+const BALL_HOME_X = -104;
+const BALL_HOME_Z = 96;
+const BALL_MIN_Z = -88;
+const BALL_GRAVITY = 760;
 
 const CAT_PHRASES = [
   'hai apa kabar hari ini ~miaw',
@@ -11,21 +17,27 @@ const CAT_PHRASES = [
   'aku lapar ~miaw',
 ];
 
-// Natural autonomous cat routine without rolling
+// Rutinitas alami kucing rumahan saat terjaga sebelum tidur siang
 const AUTO_ROUTINE = [
-  { behavior: 'walk', durationMs: 6200 },
-  { behavior: 'idle', durationMs: 2800 },
-  { behavior: 'stretch', durationMs: 3600 },
-  { behavior: 'walk', durationMs: 5200 },
-  { behavior: 'sleep', durationMs: 6500 },
-  { behavior: 'stretch', durationMs: 3200 },
+  { behavior: 'walk', durationMs: 9000 },
+  { behavior: 'idle', durationMs: 6500 },
+  { behavior: 'stretch', durationMs: 5000 },
+  { behavior: 'walk', durationMs: 8500 },
+  { behavior: 'idle', durationMs: 7500 },
+  { behavior: 'stretch', durationMs: 5000 },
+  { behavior: 'nap', durationMs: 0 },
 ];
 
 export function HomeScreen({
   catState,
+  catPhase,
   notifications,
   onToggleMute,
   onFeedCat,
+  onStartEating,
+  onStartNap,
+  onWakeUpCat,
+  onInterruptForPlay,
   onGoToCalendar,
   onError,
 }) {
@@ -34,20 +46,88 @@ export function HomeScreen({
     window.matchMedia &&
     window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  const [behavior, setBehavior] = useState(prefersReducedMotion ? 'idle' : 'walk');
-  const [posX, setPosX] = useState(-14);
+  const [behavior, setBehavior] = useState(
+    catPhase || (prefersReducedMotion ? 'idle' : 'walk')
+  );
+  const [posX, setPosX] = useState(catPhase === 'eat' ? 38 : -14);
+  const [posZ, setPosZ] = useState(catPhase === 'eat' ? 4 : 0);
   const [facing, setFacing] = useState('right');
   const [speechText, setSpeechText] = useState('');
   const [isPouring, setIsPouring] = useState(false);
   const [isNotifOpen, setIsNotifOpen] = useState(false);
 
+  const [fetchPhase, setFetchPhase] = useState('idle'); // 'idle' | 'chasing' | 'carrying'
+  const [ballState, setBallState] = useState({
+    x: BALL_HOME_X,
+    z: BALL_HOME_Z,
+    airH: 0,
+    rot: 0,
+    dragging: false,
+  });
+
+  const stageRef = useRef(null);
+  const roomRef = useRef(null);
   const phraseIndexRef = useRef(0);
   const routineIndexRef = useRef(0);
   const speechTimeoutRef = useRef(null);
-  const walkDirRef = useRef(1);
-  const posXRef = useRef(-14);
+  const pourTimeoutRef = useRef(null);
+  const fetchResumeTimeoutRef = useRef(null);
+  const prevCatPhaseRef = useRef(catPhase);
+  const walkTargetRef = useRef({ x: 28, z: -12 });
+  const posXRef = useRef(catPhase === 'eat' ? 38 : -14);
+  const posZRef = useRef(catPhase === 'eat' ? 4 : 0);
   const behaviorRef = useRef(behavior);
   behaviorRef.current = behavior;
+
+  const fetchPhaseRef = useRef('idle');
+  const ballRef = useRef({
+    x: BALL_HOME_X,
+    z: BALL_HOME_Z,
+    airH: 0,
+    vx: 0,
+    vz: 0,
+    vAir: 0,
+    rot: 0,
+    dragging: false,
+  });
+  const dragMetaRef = useRef({
+    active: false,
+    moved: false,
+    startClientX: 0,
+    startClientY: 0,
+    lastClientX: 0,
+    lastClientY: 0,
+    lastTime: 0,
+    vx: 0,
+    vz: 0,
+  });
+
+  const getBallBounds = useCallback(() => {
+    const roomEl = roomRef.current;
+    const stageEl = stageRef.current;
+    const halfW = (roomEl?.clientWidth || 340) / 2;
+    const minX = -Math.max(100, halfW - 22);
+    const maxX = Math.max(96, halfW - 24);
+
+    let maxZ = 140;
+    if (roomEl && stageEl) {
+      const roomRect = roomEl.getBoundingClientRect();
+      const stageRect = stageEl.getBoundingClientRect();
+      const extraBottom = stageRect.bottom - roomRect.bottom;
+      maxZ = Math.max(36, Math.min(240, Math.round(extraBottom - 6)));
+    }
+
+    const homeX = Math.max(minX + 14, BALL_HOME_X);
+    const homeZ = Math.max(24, maxZ - 8);
+    return {
+      minX,
+      maxX,
+      minZ: BALL_MIN_Z,
+      maxZ,
+      homeX,
+      homeZ,
+    };
+  }, []);
 
   const showSpeech = useCallback((text, durationMs = 3000) => {
     if (speechTimeoutRef.current) clearTimeout(speechTimeoutRef.current);
@@ -57,48 +137,220 @@ export function HomeScreen({
     }, durationMs);
   }, []);
 
-  // Smooth 60fps walking movement across the rug (paused while pouring/eating)
   useEffect(() => {
-    if (prefersReducedMotion) return undefined;
+    const prevPhase = prevCatPhaseRef.current;
+    prevCatPhaseRef.current = catPhase;
+    if (catPhase) {
+      setIsPouring(false);
+      if (catPhase === 'eat') {
+        setFacing('right');
+        posXRef.current = 38;
+        posZRef.current = 4;
+        setPosX(38);
+        setPosZ(4);
+      }
+      setBehavior(catPhase);
+      if (prevPhase === 'eat' && catPhase === 'stretch') {
+        showSpeech('kenyang sekali ~miaw', 3000);
+      }
+    } else if (prevPhase && fetchPhaseRef.current === 'idle') {
+      routineIndexRef.current = 0;
+      setBehavior(prefersReducedMotion ? 'idle' : 'walk');
+    }
+  }, [catPhase, prefersReducedMotion, showSpeech]);
+
+  // Place resting ball cleanly near the front floor above navbar on initial layout
+  useEffect(() => {
+    if (fetchPhaseRef.current !== 'idle' || ballRef.current.dragging) return;
+    const { homeX, homeZ } = getBallBounds();
+    ballRef.current.x = homeX;
+    ballRef.current.z = homeZ;
+    setBallState((prev) => ({ ...prev, x: homeX, z: homeZ }));
+  }, [getBallBounds]);
+
+  useEffect(() => () => {
+    if (pourTimeoutRef.current) clearTimeout(pourTimeoutRef.current);
+    if (speechTimeoutRef.current) clearTimeout(speechTimeoutRef.current);
+    if (fetchResumeTimeoutRef.current) clearTimeout(fetchResumeTimeoutRef.current);
+  }, []);
+
+  // Unified 60fps loop: 2.5D ball physics (left/right + back/front) + cat fetch + natural 2D rug stroll
+  useEffect(() => {
     let rafId = null;
     let lastTs = performance.now();
 
     function step(now) {
       const dt = Math.min(0.05, (now - lastTs) / 1000);
       lastTs = now;
+      const { minX, maxX, minZ, maxZ, homeX, homeZ } = getBallBounds();
+      const b = ballRef.current;
 
-      if (behaviorRef.current === 'walk' && !isPouring) {
-        let nextX = posXRef.current + walkDirRef.current * 24 * dt;
-        if (nextX >= 34) {
-          nextX = 34;
-          walkDirRef.current = -1;
-          setFacing('left');
-        } else if (nextX <= -54) {
-          nextX = -54;
-          walkDirRef.current = 1;
-          setFacing('right');
+      // 1. Ball 2.5D projectile, bounce, and floor roll physics
+      if (!b.dragging && fetchPhaseRef.current !== 'carrying') {
+        const isMoving =
+          b.airH > 0 ||
+          Math.abs(b.vAir) > 4 ||
+          Math.abs(b.vx) > 4 ||
+          Math.abs(b.vz) > 4;
+
+        if (isMoving) {
+          b.vAir -= BALL_GRAVITY * dt;
+          b.airH += b.vAir * dt;
+          b.x += b.vx * dt;
+          b.z += b.vz * dt;
+          b.rot += b.vx * dt * 2.2;
+
+          if (b.x < minX) {
+            b.x = minX;
+            b.vx = Math.abs(b.vx) * 0.55;
+          } else if (b.x > maxX) {
+            b.x = maxX;
+            b.vx = -Math.abs(b.vx) * 0.55;
+          }
+
+          if (b.z < minZ) {
+            b.z = minZ;
+            b.vz = Math.abs(b.vz) * 0.5;
+          } else if (b.z > maxZ) {
+            b.z = maxZ;
+            b.vz = -Math.abs(b.vz) * 0.5;
+          }
+
+          if (b.airH <= 0) {
+            b.airH = 0;
+            if (Math.abs(b.vAir) > 65) {
+              b.vAir = -b.vAir * 0.48;
+            } else {
+              b.vAir = 0;
+            }
+            const damp = Math.pow(0.05, dt);
+            b.vx *= damp;
+            b.vz *= damp;
+            if (Math.abs(b.vx) < 6 && Math.abs(b.vz) < 6 && b.vAir === 0) {
+              b.vx = 0;
+              b.vz = 0;
+            }
+          }
+
+          setBallState({ x: b.x, z: b.z, airH: b.airH, rot: b.rot, dragging: false });
         }
-        posXRef.current = nextX;
-        setPosX(nextX);
       }
+
+      // 2. Cat 2D movement on rug/sofa/front floor: chase ball -> carry back -> stroll
+      if (fetchPhaseRef.current === 'chasing') {
+        const dirX = b.x >= posXRef.current ? 1 : -1;
+        setFacing(dirX > 0 ? 'right' : 'left');
+        const mouthTargetX = Math.max(minX + 24, Math.min(maxX - 24, b.x - dirX * 36));
+        const targetZ = Math.max(minZ, Math.min(maxZ, b.z));
+        const dx = mouthTargetX - posXRef.current;
+        const dz = targetZ - posZRef.current;
+        const dist = Math.hypot(dx, dz);
+
+        if (dist > 5) {
+          const stepLen = Math.min(dist, 132 * dt);
+          posXRef.current += (dx / dist) * stepLen;
+          posZRef.current += (dz / dist) * stepLen;
+          setPosX(posXRef.current);
+          setPosZ(posZRef.current);
+        } else if (b.airH <= 22) {
+          b.vx = 0;
+          b.vz = 0;
+          b.vAir = 0;
+          b.airH = 0;
+          fetchPhaseRef.current = 'carrying';
+          setFetchPhase('carrying');
+          showSpeech('dapat bolanya! ~miaw', 1800);
+        }
+      } else if (fetchPhaseRef.current === 'carrying') {
+        const returnCatX = Math.max(minX + 32, Math.min(maxX - 32, homeX + 36));
+        const returnCatZ = homeZ;
+        const dx = returnCatX - posXRef.current;
+        const dz = returnCatZ - posZRef.current;
+        const dist = Math.hypot(dx, dz);
+
+        if (dist > 5) {
+          setFacing(dx >= 0 ? 'right' : 'left');
+          const stepLen = Math.min(dist, 106 * dt);
+          posXRef.current += (dx / dist) * stepLen;
+          posZRef.current += (dz / dist) * stepLen;
+          setPosX(posXRef.current);
+          setPosZ(posZRef.current);
+        } else {
+          posXRef.current = returnCatX;
+          posZRef.current = returnCatZ;
+          setPosX(returnCatX);
+          setPosZ(returnCatZ);
+          setFacing('left');
+          b.x = homeX;
+          b.z = homeZ;
+          b.airH = 14;
+          b.vx = 0;
+          b.vz = 0;
+          b.vAir = -10;
+          b.dragging = false;
+          setBallState({ x: b.x, z: b.z, airH: b.airH, rot: b.rot, dragging: false });
+
+          fetchPhaseRef.current = 'idle';
+          setFetchPhase('idle');
+          behaviorRef.current = 'idle';
+          setBehavior('idle');
+          playMeowSound(catState.isMuted);
+          showSpeech('ini bolanya, lempar lagi! ~miaw', 2600);
+
+          if (fetchResumeTimeoutRef.current) clearTimeout(fetchResumeTimeoutRef.current);
+          fetchResumeTimeoutRef.current = setTimeout(() => {
+            if (fetchPhaseRef.current === 'idle' && behaviorRef.current === 'idle') {
+              setBehavior(prefersReducedMotion ? 'idle' : 'walk');
+            }
+          }, 2600);
+        }
+      } else if (!prefersReducedMotion && behaviorRef.current === 'walk' && !isPouring) {
+        const tgt = walkTargetRef.current;
+        const dx = tgt.x - posXRef.current;
+        const dz = tgt.z - posZRef.current;
+        const dist = Math.hypot(dx, dz);
+
+        if (dist < 4) {
+          // Pick next random point across sofa, rug, and front floor above navbar
+          walkTargetRef.current = {
+            x: minX + 36 + Math.random() * Math.max(40, maxX - minX - 72),
+            z: minZ + 12 + Math.random() * Math.max(40, maxZ - minZ - 20),
+          };
+        } else {
+          if (Math.abs(dx) > 2) {
+            setFacing(dx >= 0 ? 'right' : 'left');
+          }
+          const stepLen = Math.min(dist, 24 * dt);
+          posXRef.current += (dx / dist) * stepLen;
+          posZRef.current += (dz / dist) * stepLen;
+          setPosX(posXRef.current);
+          setPosZ(posZRef.current);
+        }
+      }
+
       rafId = requestAnimationFrame(step);
     }
 
     rafId = requestAnimationFrame(step);
     return () => cancelAnimationFrame(rafId);
-  }, [prefersReducedMotion, isPouring]);
+  }, [prefersReducedMotion, isPouring, getBallBounds, showSpeech, catState.isMuted]);
 
-  // Autonomous organic behavior scheduler: randomly transitions to sleep, stretch, idle, walk
+  // Autonomous organic behavior scheduler when cat is awake & not playing fetch
   useEffect(() => {
-    if (prefersReducedMotion) return undefined;
+    if (prefersReducedMotion || catPhase || fetchPhase !== 'idle') return undefined;
     let timerId = null;
 
     function scheduleNext() {
       const currentStep = AUTO_ROUTINE[routineIndexRef.current % AUTO_ROUTINE.length];
       timerId = setTimeout(() => {
-        if (behaviorRef.current !== 'eat' && !isPouring) {
+        if (!catPhase && !isPouring && fetchPhaseRef.current === 'idle') {
           routineIndexRef.current += 1;
           const nextStep = AUTO_ROUTINE[routineIndexRef.current % AUTO_ROUTINE.length];
+          if (nextStep.behavior === 'nap') {
+            routineIndexRef.current = 0;
+            onStartNap?.();
+            return;
+          }
           setBehavior(nextStep.behavior);
         }
         scheduleNext();
@@ -109,7 +361,7 @@ export function HomeScreen({
     return () => {
       if (timerId) clearTimeout(timerId);
     };
-  }, [prefersReducedMotion, isPouring]);
+  }, [prefersReducedMotion, isPouring, catPhase, fetchPhase, onStartNap]);
 
   // Close notification popover on Escape
   useEffect(() => {
@@ -121,12 +373,131 @@ export function HomeScreen({
     return () => window.removeEventListener('keydown', onKey);
   }, [isNotifOpen]);
 
+  function launchBall(vx, vz, vAir) {
+    const b = ballRef.current;
+    b.vx = vx;
+    b.vz = vz;
+    b.vAir = vAir;
+    b.dragging = false;
+    setBallState({ x: b.x, z: b.z, airH: b.airH, rot: b.rot, dragging: false });
+
+    if (catPhase === 'eat' || isPouring) {
+      showSpeech('sebentar ya, lagi makan ~miaw', 2400);
+      return;
+    }
+
+    if (catPhase === 'sleep' || catPhase === 'stretch') {
+      onInterruptForPlay?.();
+    }
+    if (fetchResumeTimeoutRef.current) clearTimeout(fetchResumeTimeoutRef.current);
+
+    fetchPhaseRef.current = 'chasing';
+    setFetchPhase('chasing');
+    behaviorRef.current = 'run';
+    setBehavior('run');
+    showSpeech('wah bola! aku kejar ~miaw', 2200);
+  }
+
+  function tossBallAcrossRoom() {
+    if (fetchPhaseRef.current === 'carrying') return;
+    const { minX, maxX, minZ, maxZ } = getBallBounds();
+    const b = ballRef.current;
+    const goRight = b.x < 0;
+    const goBack = b.z > -20;
+    const targetX = goRight
+      ? 14 + Math.random() * Math.max(20, maxX - 14)
+      : minX + 12 + Math.random() * Math.max(20, Math.abs(minX) - 36);
+    const targetZ = goBack
+      ? minZ + Math.random() * 28
+      : 10 + Math.random() * (maxZ - 10);
+    const vAir = 280;
+    const flightTime = (2 * vAir) / BALL_GRAVITY;
+    const vx = (targetX - b.x) / flightTime;
+    const vz = (targetZ - b.z) / flightTime;
+    launchBall(vx, vz, vAir);
+  }
+
+  function handleBallPointerDown(e) {
+    if (fetchPhaseRef.current === 'carrying') return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    const b = ballRef.current;
+    b.vx = 0;
+    b.vz = 0;
+    b.vAir = 0;
+    b.dragging = true;
+    setBallState({ x: b.x, z: b.z, airH: b.airH, rot: b.rot, dragging: true });
+
+    dragMetaRef.current = {
+      active: true,
+      moved: false,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      lastClientX: e.clientX,
+      lastClientY: e.clientY,
+      lastTime: performance.now(),
+      vx: 0,
+      vz: 0,
+    };
+  }
+
+  function handleBallPointerMove(e) {
+    const drag = dragMetaRef.current;
+    if (!drag.active) return;
+    const now = performance.now();
+    const dt = Math.max(0.008, (now - drag.lastTime) / 1000);
+    const dx = e.clientX - drag.lastClientX;
+    const dy = e.clientY - drag.lastClientY;
+
+    if (Math.hypot(e.clientX - drag.startClientX, e.clientY - drag.startClientY) > 6) {
+      drag.moved = true;
+    }
+
+    const { minX, maxX, minZ, maxZ } = getBallBounds();
+    const b = ballRef.current;
+    b.x = Math.max(minX, Math.min(maxX, b.x + dx));
+    b.z = Math.max(minZ, Math.min(maxZ, b.z + dy));
+    b.airH = 14;
+    b.rot += dx * 2;
+
+    drag.vx = dx / dt;
+    drag.vz = dy / dt;
+    drag.lastClientX = e.clientX;
+    drag.lastClientY = e.clientY;
+    drag.lastTime = now;
+
+    setBallState({ x: b.x, z: b.z, airH: b.airH, rot: b.rot, dragging: true });
+  }
+
+  function handleBallPointerUp(e) {
+    const drag = dragMetaRef.current;
+    if (!drag.active) return;
+    drag.active = false;
+    try {
+      e.currentTarget.releasePointerCapture?.(e.pointerId);
+    } catch {
+      // Ignore if pointer capture already released
+    }
+
+    if (!drag.moved) {
+      tossBallAcrossRoom();
+      return;
+    }
+
+    const vx = Math.max(-440, Math.min(440, drag.vx));
+    const vz = Math.max(-240, Math.min(240, drag.vz));
+    const throwSpeed = Math.hypot(vx, vz);
+    const vAir = throwSpeed > 60 ? Math.min(290, 120 + throwSpeed * 0.35) : 20;
+    launchBall(vx, vz, vAir);
+  }
+
   function handleCatClick() {
     playMeowSound(catState.isMuted);
     const phrase = CAT_PHRASES[phraseIndexRef.current % CAT_PHRASES.length];
     phraseIndexRef.current += 1;
     showSpeech(phrase, 3200);
-    if (behavior === 'sleep') {
+    if (behavior === 'sleep' || catPhase === 'sleep') {
+      onWakeUpCat?.();
       setBehavior('stretch');
     } else if (behavior === 'walk') {
       setBehavior('idle');
@@ -134,7 +505,7 @@ export function HomeScreen({
   }
 
   async function handleBowlClick() {
-    if (isPouring || behavior === 'eat') return;
+    if (isPouring || behavior === 'eat' || catPhase === 'eat') return;
 
     if (catState.foodStock <= 0) {
       playMeowSound(catState.isMuted);
@@ -142,27 +513,35 @@ export function HomeScreen({
       return;
     }
 
+    if (fetchResumeTimeoutRef.current) clearTimeout(fetchResumeTimeoutRef.current);
+    if (fetchPhaseRef.current !== 'idle') {
+      fetchPhaseRef.current = 'idle';
+      setFetchPhase('idle');
+      const { homeX, homeZ } = getBallBounds();
+      ballRef.current = { x: homeX, z: homeZ, airH: 0, vx: 0, vz: 0, vAir: 0, rot: 0, dragging: false };
+      setBallState({ x: homeX, z: homeZ, airH: 0, rot: 0, dragging: false });
+    }
+
     setIsPouring(true);
     playPourAndEatSound(catState.isMuted);
 
     // Smoothly walk cat toward the food bowl on the right without flipping away
     setFacing('right');
-    walkDirRef.current = 1;
     setBehavior('idle');
     posXRef.current = 38;
+    posZRef.current = 4;
     setPosX(38);
+    setPosZ(4);
 
     try {
       await onFeedCat();
-      setTimeout(() => {
+      if (pourTimeoutRef.current) clearTimeout(pourTimeoutRef.current);
+      pourTimeoutRef.current = setTimeout(() => {
         setIsPouring(false);
         setBehavior('eat');
+        onStartEating?.();
         showSpeech('nyam nyam enak sekali ~miaw', 3000);
       }, 950);
-
-      setTimeout(() => {
-        setBehavior(prefersReducedMotion ? 'idle' : 'walk');
-      }, 3800);
     } catch (err) {
       setIsPouring(false);
       onError(err.message);
@@ -257,7 +636,7 @@ export function HomeScreen({
         </div>
       </header>
 
-      <div className="home-room-stage">
+      <div className="home-room-stage" ref={stageRef}>
         <div className="wall-decor-row">
           <svg className="pendant-lamp-svg" width="44" height="82" viewBox="0 0 44 82" fill="none" aria-hidden="true">
             <line x1="22" y1="0" x2="22" y2="42" stroke="#8F553E" strokeWidth="1.6" />
@@ -276,7 +655,7 @@ export function HomeScreen({
           </svg>
         </div>
 
-        <div className="room-floor-area">
+        <div className="room-floor-area" ref={roomRef}>
           <svg className="room-furniture-svg" viewBox="0 0 340 165" fill="none" aria-hidden="true">
             <g transform="translate(12, 16)">
               <path d="M16 56L12 69H17L22 56Z" fill="#3A2820" />
@@ -317,16 +696,31 @@ export function HomeScreen({
           </svg>
 
           <div className="room-actors-layer">
+            <PlayBall
+              x={ballState.x}
+              z={ballState.z}
+              airH={ballState.airH}
+              rotation={ballState.rot}
+              isDragging={ballState.dragging}
+              isHidden={fetchPhase === 'carrying'}
+              onPointerDown={handleBallPointerDown}
+              onPointerMove={handleBallPointerMove}
+              onPointerUp={handleBallPointerUp}
+              onClickToss={tossBallAcrossRoom}
+            />
             <InteractiveCat2D
               behavior={behavior}
               posX={posX}
+              posZ={posZ}
               facing={facing}
               speechText={speechText}
+              carryingBall={fetchPhase === 'carrying'}
               onClickCat={handleCatClick}
             />
             <FoodBowl
               foodStock={catState.foodStock}
               isPouring={isPouring}
+              isEating={behavior === 'eat'}
               onClickBowl={handleBowlClick}
             />
           </div>

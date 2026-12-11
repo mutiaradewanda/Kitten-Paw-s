@@ -6,16 +6,22 @@
 export function InteractiveCat2D({
   behavior,
   posX,
+  posZ = 0,
   facing,
   speechText,
+  carryingBall = false,
   onClickCat,
 }) {
   const flipScale = facing === 'left' ? -1 : 1;
+  const depthScale = Math.max(0.75, Math.min(1.16, 1 + posZ * 0.0018));
 
   return (
     <div
       className="cat-actor-track"
-      style={{ transform: `translate3d(${posX}px, 0, 0)` }}
+      style={{
+        transform: `translate3d(${posX}px, ${posZ}px, 0) scale(${depthScale})`,
+        zIndex: Math.round(100 + posZ),
+      }}
     >
       {speechText && (
         <div className="cat-speech-bubble" role="status" aria-live="polite">
@@ -107,6 +113,14 @@ export function InteractiveCat2D({
 
                 <polygon points="116,45 118,45 117,47.5" fill="#C9735B" />
                 <path d="M106 45L97 44M106 48L98 50M127 45L137 44M127 48L136 50" stroke="#4A423E" strokeWidth="1.1" strokeLinecap="round" />
+
+                {carryingBall && (
+                  <g transform="translate(122, 42) scale(0.55)">
+                    <circle cx="14" cy="14" r="12" fill="#E87D55" stroke="#5C3826" strokeWidth="2.2" />
+                    <path d="M5 10C9.5 8 18.5 8 23 11" stroke="#FFF3EC" strokeWidth="2.4" strokeLinecap="round" />
+                    <path d="M4.5 16.5C10 14 18 14.5 23.5 17.5" stroke="#FFF3EC" strokeWidth="2.4" strokeLinecap="round" />
+                  </g>
+                )}
               </g>
             </g>
           </svg>

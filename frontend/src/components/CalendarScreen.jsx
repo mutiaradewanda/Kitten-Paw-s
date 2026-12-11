@@ -14,6 +14,7 @@ export function CalendarScreen({
 }) {
   const [filterMode, setFilterMode] = useState('day'); // 'day' | 'month'
   const [newTitle, setNewTitle] = useState('');
+  const [newDeadlineDate, setNewDeadlineDate] = useState('');
   const [showQuickAdd, setShowQuickAdd] = useState(false);
   const [quickError, setQuickError] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -39,6 +40,13 @@ export function CalendarScreen({
     ? monthTasks.filter((t) => t.deadlineDate === selectedIso)
     : monthTasks;
 
+  function openQuickAdd() {
+    setNewTitle('');
+    setNewDeadlineDate(selectedIso);
+    setQuickError('');
+    setShowQuickAdd(true);
+  }
+
   async function handleQuickAddSubmit(e) {
     e.preventDefault();
     const title = newTitle.trim();
@@ -46,11 +54,16 @@ export function CalendarScreen({
       setQuickError('Masukkan judul tugas terlebih dahulu.');
       return;
     }
+    if (!newDeadlineDate) {
+      setQuickError('Pilih tanggal deadline tugas.');
+      return;
+    }
     setSubmitting(true);
     setQuickError('');
     try {
-      await onCreateTask({ title, deadlineDate: selectedIso });
+      await onCreateTask({ title, deadlineDate: newDeadlineDate });
       setNewTitle('');
+      setNewDeadlineDate('');
       setShowQuickAdd(false);
     } catch (err) {
       setQuickError(err.message);
@@ -61,25 +74,26 @@ export function CalendarScreen({
 
   return (
     <section className="screen screen-light is-active" aria-labelledby="calendar-title">
-      <header className="light-header">
-        <h1 className="screen-title screen-title-dark" id="calendar-title">Calendar</h1>
+      <header className="light-header cal-header">
+        <h1 className="screen-title screen-title-dark" id="calendar-title">Calendar {year}</h1>
+
         <div className="month-carousel" role="group" aria-label="Pilih bulan kalender">
           <button
             type="button"
             className="month-ghost-btn"
-            aria-label="Bulan sebelumnya"
+            aria-label={`Bulan sebelumnya, ${getMonthNameId(prevM)} ${prevY}`}
             onClick={() => onShiftMonth(-1)}
           >
-            {getMonthNameId(prevM)} {prevY}
+            {getMonthNameId(prevM)}
           </button>
-          <span className="month-current">{getMonthNameId(month)} {year}</span>
+          <span className="month-current">{getMonthNameId(month)}</span>
           <button
             type="button"
             className="month-ghost-btn"
-            aria-label="Bulan berikutnya"
+            aria-label={`Bulan berikutnya, ${getMonthNameId(nextM)} ${nextY}`}
             onClick={() => onShiftMonth(1)}
           >
-            {getMonthNameId(nextM)} {nextY}
+            {getMonthNameId(nextM)}
           </button>
         </div>
       </header>
@@ -191,7 +205,7 @@ export function CalendarScreen({
           {showQuickAdd ? (
             <form className="quick-add-form" onSubmit={handleQuickAddSubmit} noValidate>
               <div className="form-field">
-                <label htmlFor="quick-task-title">Tambah tugas untuk {selectedIso}</label>
+                <label htmlFor="quick-task-title">Tambah Tugas Hari Ini</label>
                 <input
                   id="quick-task-title"
                   type="text"
@@ -199,6 +213,16 @@ export function CalendarScreen({
                   maxLength={80}
                   value={newTitle}
                   onChange={(e) => setNewTitle(e.target.value)}
+                />
+              </div>
+              <div className="form-field">
+                <label htmlFor="quick-task-deadline">Deadline tugas</label>
+                <input
+                  id="quick-task-deadline"
+                  type="date"
+                  value={newDeadlineDate}
+                  onChange={(e) => setNewDeadlineDate(e.target.value)}
+                  required
                 />
               </div>
               {quickError && <p className="form-error" role="alert">{quickError}</p>}
@@ -213,7 +237,7 @@ export function CalendarScreen({
             </form>
           ) : (
             <div className="cal-add-wrap">
-              <button type="button" className="primary-btn" onClick={() => setShowQuickAdd(true)}>
+              <button type="button" className="primary-btn" onClick={openQuickAdd}>
                 Tambah Tugas
               </button>
             </div>

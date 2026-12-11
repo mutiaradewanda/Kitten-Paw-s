@@ -402,14 +402,6 @@ button {
   color: var(--ink-primary);
 }
 
-.screen-subtitle {
-  margin: 4px 0 0;
-  text-align: center;
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--ink-secondary);
-}
-
 .icon-btn {
   width: 44px;
   height: 44px;
@@ -1653,6 +1645,68 @@ button {
   color: var(--ink-primary);
   background: #ffffff;
   resize: vertical;
+}
+
+.custom-tasks-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.custom-task-group.has-divider {
+  padding-top: 12px;
+  border-top: 1px dashed #e6dad2;
+}
+
+.form-input-with-action {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.form-input-with-action input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.form-inline-plus-btn,
+.form-inline-remove-btn {
+  flex-shrink: 0;
+  width: 44px;
+  min-height: 44px;
+  border-radius: 10px;
+  font-size: 21px;
+  font-weight: 800;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 140ms ease, transform 120ms ease;
+}
+
+.form-inline-plus-btn {
+  background: var(--caramel);
+  color: #ffffff;
+  box-shadow: 0 3px 8px rgba(154, 102, 51, 0.22);
+}
+
+.form-inline-plus-btn:hover {
+  background: var(--caramel-hover);
+}
+
+.form-inline-remove-btn {
+  background: #fdeceb;
+  border: 1.5px solid #f0c2bd;
+  color: #9e2a1f;
+}
+
+.form-inline-remove-btn:hover {
+  background: #fadbd8;
+}
+
+.form-inline-plus-btn:active,
+.form-inline-remove-btn:active {
+  transform: scale(0.95);
 }
 
 .form-error {

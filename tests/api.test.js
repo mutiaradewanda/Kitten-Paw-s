@@ -169,4 +169,54 @@ test('Miaw full-stack API integration suite', async (t) => {
     const delRes = await fetch(`${baseUrl}/api/notes/${note.id}`, { method: 'DELETE' });
     assert.equal(delRes.status, 200);
   });
+
+  await t.test('Daily form supports multiple custom tasks with individual deadlines', async () => {
+    const wib = getWibParts();
+    const ym = `${wib.year}-${String(wib.month).padStart(2, '0')}`;
+    const nextDay = `${ym}-22`;
+    const otherDay = `${ym}-25`;
+    const otherWibDate = `${wib.year}-01-15`;
+
+    const postRes = await fetch(`${baseUrl}/api/daily-form`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        wibDate: otherWibDate,
+        masukKuliah: 'Ya',
+        adaTugas: 'Isi sendiri',
+        tasks: [
+          { title: 'Presentasi Basis Data', deadlineDate: nextDay },
+          { title: 'Laporan Jaringan', deadlineDate: otherDay },
+        ],
+      }),
+    });
+    assert.equal(postRes.status, 201);
+    const created = await postRes.json();
+    assert.equal(created.createdTasks.length, 2);
+    assert.equal(created.createdTasks[0].title, 'Presentasi Basis Data');
+    assert.equal(created.createdTasks[0].deadlineDate, nextDay);
+    assert.equal(created.createdTasks[1].title, 'Laporan Jaringan');
+    assert.equal(created.createdTasks[1].deadlineDate, otherDay);
+    assert.equal(created.submission.tasks.length, 2);
+
+    // Tugas teori / Laprak also support multiple tasks with individual deadlines
+    const laprakRes = await fetch(`${baseUrl}/api/daily-form`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        wibDate: `${wib.year}-01-16`,
+        masukKuliah: 'Ya',
+        adaTugas: 'Laprak',
+        tasks: [
+          { title: 'Laprak Fisika', deadlineDate: nextDay },
+          { title: 'Laprak Kimia', deadlineDate: otherDay },
+        ],
+      }),
+    });
+    assert.equal(laprakRes.status, 201);
+    const laprakCreated = await laprakRes.json();
+    assert.equal(laprakCreated.createdTasks.length, 2);
+    assert.equal(laprakCreated.createdTasks[0].title, 'Laprak Fisika');
+    assert.equal(laprakCreated.createdTasks[1].title, 'Laprak Kimia');
+  });
 });

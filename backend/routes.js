@@ -58,6 +58,21 @@ function formatTask(row) {
 
 function formatDailyForm(row) {
   if (!row) return null;
+  let tasks = [];
+  if (row.tasks_json) {
+    try {
+      const parsed = JSON.parse(row.tasks_json);
+      if (Array.isArray(parsed)) tasks = parsed;
+    } catch {
+      tasks = [];
+    }
+  }
+  if (tasks.length === 0 && row.ada_tugas !== 'Tidak ada' && row.deadline_date) {
+    tasks = [{
+      title: row.ada_tugas === 'Isi sendiri' ? (row.custom_tugas || '') : row.ada_tugas,
+      deadlineDate: row.deadline_date,
+    }];
+  }
   return {
     id: row.id,
     wibDate: row.wib_date,
@@ -65,6 +80,7 @@ function formatDailyForm(row) {
     adaTugas: row.ada_tugas,
     customTugas: row.custom_tugas || '',
     deadlineDate: row.deadline_date || null,
+    tasks,
     createdAt: row.created_at,
   };
 }
@@ -194,41 +210,75 @@ export async function handleApiRequest(req, res, db) {
           sendJson(res, 400, { error: 'Pilih jawaban untuk pertanyaan "Apakah hari ini ada tugas?".' });
           return true;
         }
-        if (adaTugas === 'Isi sendiri' && (!customTugas || customTugas.length > 80)) {
-          sendJson(res, 400, { error: 'Isi nama tugas Anda (maksimal 80 karakter).' });
-          return true;
-        }
-        if (adaTugas !== 'Tidak ada' && !isValidIsoDate(deadlineDate)) {
-          sendJson(res, 400, { error: 'Pilih tanggal deadline tugas yang valid (YYYY-MM-DD).' });
-          return true;
+
+        let normalizedTasks = [];
+        if (adaTugas !== 'Tidak ada') {
+          if (Array.isArray(body.tasks)) {
+            if (body.tasks.length === 0 || body.tasks.length > 20) {
+              sendJson(res, 400, { error: 'Tambahkan antara 1 hingga 20 tugas.' });
+              return true;
+            }
+            for (const item of body.tasks) {
+              const title = typeof item?.title === 'string' ? item.title.trim() : '';
+              const itemDeadline = typeof item?.deadlineDate === 'string' ? item.deadlineDate.trim() : '';
+              if (!title || title.length > 80) {
+                sendJson(res, 400, { error: 'Isi nama tugas Anda (maksimal 80 karakter).' });
+                return true;
+              }
+              if (!isValidIsoDate(itemDeadline)) {
+                sendJson(res, 400, { error: 'Pilih tanggal deadline tugas yang valid (YYYY-MM-DD).' });
+                return true;
+              }
+              normalizedTasks.push({ title, deadlineDate: itemDeadline });
+            }
+          } else if (adaTugas === 'Isi sendiri') {
+            if (!customTugas || customTugas.length > 80) {
+              sendJson(res, 400, { error: 'Isi nama tugas Anda (maksimal 80 karakter).' });
+              return true;
+            }
+            if (!isValidIsoDate(deadlineDate)) {
+              sendJson(res, 400, { error: 'Pilih tanggal deadline tugas yang valid (YYYY-MM-DD).' });
+              return true;
+            }
+            normalizedTasks = [{ title: customTugas, deadlineDate }];
+          } else {
+            if (!isValidIsoDate(deadlineDate)) {
+              sendJson(res, 400, { error: 'Pilih tanggal deadline tugas yang valid (YYYY-MM-DD).' });
+              return true;
+            }
+            normalizedTasks = [{ title: adaTugas, deadlineDate }];
+          }
         }
 
-        const resolvedTitle = adaTugas === 'Isi sendiri' ? customTugas : adaTugas;
-        let createdTask = null;
+        const primaryTask = normalizedTasks[0] || null;
+        const createdTasks = [];
 
         db.exec('BEGIN');
         try {
           const formInfo = db.prepare(`
-            INSERT INTO daily_forms (wib_date, masuk_kuliah, ada_tugas, custom_tugas, deadline_date)
-            VALUES (?, ?, ?, ?, ?)
+            INSERT INTO daily_forms (wib_date, masuk_kuliah, ada_tugas, custom_tugas, deadline_date, tasks_json)
+            VALUES (?, ?, ?, ?, ?, ?)
           `).run(
             targetDate,
             masukKuliah,
             adaTugas,
-            adaTugas === 'Isi sendiri' ? customTugas : null,
-            adaTugas !== 'Tidak ada' ? deadlineDate : null
+            primaryTask ? primaryTask.title : null,
+            primaryTask ? primaryTask.deadlineDate : null,
+            normalizedTasks.length > 0 ? JSON.stringify(normalizedTasks) : null
           );
 
           // Reward user with +1 cat food portion
           db.prepare('UPDATE cat_state SET food_stock = food_stock + 1 WHERE id = 1').run();
 
-          if (adaTugas !== 'Tidak ada') {
-            const taskInfo = db.prepare(`
-              INSERT INTO tasks (title, deadline_date, status, source)
-              VALUES (?, ?, 'Belum', 'daily_form')
-            `).run(resolvedTitle, deadlineDate);
-            const taskRow = db.prepare('SELECT * FROM tasks WHERE id = ?').get(Number(taskInfo.lastInsertRowid));
-            createdTask = formatTask(taskRow);
+          const insertTaskStmt = db.prepare(`
+            INSERT INTO tasks (title, deadline_date, status, source)
+            VALUES (?, ?, 'Belum', 'daily_form')
+          `);
+          const selectTaskStmt = db.prepare('SELECT * FROM tasks WHERE id = ?');
+          for (const taskItem of normalizedTasks) {
+            const taskInfo = insertTaskStmt.run(taskItem.title, taskItem.deadlineDate);
+            const taskRow = selectTaskStmt.get(Number(taskInfo.lastInsertRowid));
+            createdTasks.push(formatTask(taskRow));
           }
 
           db.exec('COMMIT');
@@ -238,7 +288,8 @@ export async function handleApiRequest(req, res, db) {
           sendJson(res, 201, {
             submission: formatDailyForm(submissionRow),
             catState: formatCatState(catRow),
-            createdTask,
+            createdTask: createdTasks[0] || null,
+            createdTasks,
           });
           return true;
         } catch (txErr) {

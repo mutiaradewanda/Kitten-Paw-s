@@ -40,6 +40,7 @@ export function initDatabase(dbPath = process.env.MIAW_DB_PATH || DEFAULT_DB_PAT
       ada_tugas TEXT NOT NULL CHECK (ada_tugas IN ('Tidak ada', 'Tugas teori', 'Laprak', 'Isi sendiri')),
       custom_tugas TEXT,
       deadline_date TEXT,
+      tasks_json TEXT,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
@@ -60,6 +61,11 @@ export function initDatabase(dbPath = process.env.MIAW_DB_PATH || DEFAULT_DB_PAT
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
   `);
+
+  const dailyCols = db.prepare('PRAGMA table_info(daily_forms)').all();
+  if (dailyCols.length > 0 && !dailyCols.some((col) => col.name === 'tasks_json')) {
+    db.exec('ALTER TABLE daily_forms ADD COLUMN tasks_json TEXT;');
+  }
 
   const catCount = db.prepare('SELECT COUNT(*) AS count FROM cat_state').get().count;
   if (catCount === 0) {

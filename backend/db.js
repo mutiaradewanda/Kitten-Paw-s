@@ -2,13 +2,78 @@ import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import pg from 'pg';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_DB_PATH = path.resolve(__dirname, '../data/miaw.db');
 
+function toPgPlaceholders(sql) {
+  let idx = 0;
+  return sql.replace(/\?/g, () => `$${++idx}`);
+}
+
+function createSqliteAdapter(sqliteDb) {
+  const adapter = {
+    kind: 'sqlite',
+    raw: sqliteDb,
+    async get(sql, params = []) {
+      return sqliteDb.prepare(sql).get(...params);
+    },
+    async all(sql, params = []) {
+      return sqliteDb.prepare(sql).all(...params);
+    },
+    async run(sql, params = []) {
+      const info = sqliteDb.prepare(sql).run(...params);
+      return { lastInsertRowid: Number(info.lastInsertRowid || 0), changes: info.changes };
+    },
+    async tx(fn) {
+      sqliteDb.exec('BEGIN');
+      try {
+        const result = await fn(adapter);
+        sqliteDb.exec('COMMIT');
+        return result;
+      } catch (err) {
+        sqliteDb.exec('ROLLBACK');
+        throw err;
+      }
+    },
+    close() {
+      sqliteDb.close();
+    },
+  };
+  return adapter;
+}
+
+function createPgQueryRunner(clientOrPool) {
+  return {
+    kind: 'postgres',
+    async get(sql, params = []) {
+      const res = await clientOrPool.query(toPgPlaceholders(sql), params);
+      return res.rows[0];
+    },
+    async all(sql, params = []) {
+      const res = await clientOrPool.query(toPgPlaceholders(sql), params);
+      return res.rows;
+    },
+    async run(sql, params = []) {
+      let pgSql = toPgPlaceholders(sql).trim();
+      const isInsertWithId = /^INSERT\s+INTO\s+(daily_forms|tasks|notes)\b/i.test(pgSql)
+        && !/\bRETURNING\b/i.test(pgSql);
+      if (isInsertWithId) {
+        pgSql = `${pgSql} RETURNING id`;
+      }
+      const res = await clientOrPool.query(pgSql, params);
+      return {
+        lastInsertRowid: res.rows[0]?.id ? Number(res.rows[0].id) : 0,
+        changes: res.rowCount || 0,
+      };
+    },
+  };
+}
+
 /**
- * Opens SQLite database, migrates legacy tables if needed,
- * and initializes per-device isolated schema for cat state, daily forms, tasks, and notes.
+ * Opens local SQLite database, migrates legacy tables if needed,
+ * and returns a unified async DB adapter.
  */
 export function initDatabase(dbPath = process.env.MIAW_DB_PATH || DEFAULT_DB_PATH) {
   if (dbPath !== ':memory:') {
@@ -18,7 +83,6 @@ export function initDatabase(dbPath = process.env.MIAW_DB_PATH || DEFAULT_DB_PAT
   const db = new DatabaseSync(dbPath);
   db.exec('PRAGMA journal_mode = WAL;');
 
-  // Migrate legacy tasks table from v1 if it lacks deadline_date
   const legacyTasksInfo = db.prepare('PRAGMA table_info(tasks)').all();
   if (legacyTasksInfo.length > 0 && !legacyTasksInfo.some((col) => col.name === 'deadline_date')) {
     db.exec('DROP TABLE IF EXISTS tasks;');
@@ -65,7 +129,6 @@ export function initDatabase(dbPath = process.env.MIAW_DB_PATH || DEFAULT_DB_PAT
     );
   `);
 
-  // Migrate legacy single-user daily_forms (lacking user_id or UNIQUE(user_id, wib_date))
   const dailyCols = db.prepare('PRAGMA table_info(daily_forms)').all();
   if (dailyCols.length > 0 && !dailyCols.some((col) => col.name === 'tasks_json')) {
     db.exec('ALTER TABLE daily_forms ADD COLUMN tasks_json TEXT;');
@@ -93,7 +156,6 @@ export function initDatabase(dbPath = process.env.MIAW_DB_PATH || DEFAULT_DB_PAT
     `);
   }
 
-  // Migrate legacy tasks/notes tables to include user_id
   const taskCols = db.prepare('PRAGMA table_info(tasks)').all();
   if (taskCols.length > 0 && !taskCols.some((col) => col.name === 'user_id')) {
     db.exec("ALTER TABLE tasks ADD COLUMN user_id TEXT NOT NULL DEFAULT 'default';");
@@ -103,7 +165,6 @@ export function initDatabase(dbPath = process.env.MIAW_DB_PATH || DEFAULT_DB_PAT
     db.exec("ALTER TABLE notes ADD COLUMN user_id TEXT NOT NULL DEFAULT 'default';");
   }
 
-  // Migrate legacy cat_state (id = 1) into user_cat_states('default') if present
   const hasLegacyCat = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='cat_state'").get();
   if (hasLegacyCat) {
     const legacyRow = db.prepare('SELECT * FROM cat_state WHERE id = 1').get();
@@ -115,8 +176,98 @@ export function initDatabase(dbPath = process.env.MIAW_DB_PATH || DEFAULT_DB_PAT
     db.exec('DROP TABLE IF EXISTS cat_state;');
   }
 
-  // Hapus data contoh bawaan ('seed') agar notifikasi hanya muncul dari tugas yang benar-benar diinput user
   db.prepare("DELETE FROM tasks WHERE source = 'seed'").run();
 
-  return db;
+  return createSqliteAdapter(db);
+}
+
+/**
+ * Connects to Supabase PostgreSQL via DATABASE_URL, ensures schema exists,
+ * and returns the same async DB adapter interface as SQLite.
+ */
+export async function initPgDatabase(connectionString = process.env.DATABASE_URL) {
+  const pool = new pg.Pool({
+    connectionString,
+    ssl: { rejectUnauthorized: false },
+    max: 5,
+  });
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS user_cat_states (
+      user_id TEXT PRIMARY KEY,
+      food_stock INTEGER NOT NULL DEFAULT 1,
+      is_muted INTEGER NOT NULL DEFAULT 0,
+      last_fed_at TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS daily_forms (
+      id SERIAL PRIMARY KEY,
+      user_id TEXT NOT NULL DEFAULT 'default',
+      wib_date TEXT NOT NULL,
+      masuk_kuliah TEXT NOT NULL CHECK (masuk_kuliah IN ('Ya', 'Libur')),
+      ada_tugas TEXT NOT NULL CHECK (ada_tugas IN ('Tidak ada', 'Tugas teori', 'Laprak', 'Isi sendiri')),
+      custom_tugas TEXT,
+      deadline_date TEXT,
+      tasks_json TEXT,
+      created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP::TEXT),
+      UNIQUE(user_id, wib_date)
+    );
+
+    CREATE TABLE IF NOT EXISTS tasks (
+      id SERIAL PRIMARY KEY,
+      user_id TEXT NOT NULL DEFAULT 'default',
+      title TEXT NOT NULL,
+      deadline_date TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'Belum' CHECK (status IN ('Belum', 'Proses', 'Selesai')),
+      source TEXT NOT NULL DEFAULT 'manual',
+      created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP::TEXT)
+    );
+
+    CREATE TABLE IF NOT EXISTS notes (
+      id SERIAL PRIMARY KEY,
+      user_id TEXT NOT NULL DEFAULT 'default',
+      title TEXT NOT NULL,
+      content TEXT NOT NULL,
+      wib_date TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP::TEXT)
+    );
+  `);
+
+  const runner = createPgQueryRunner(pool);
+  return {
+    ...runner,
+    async tx(fn) {
+      const client = await pool.connect();
+      const txRunner = createPgQueryRunner(client);
+      try {
+        await client.query('BEGIN');
+        const result = await fn(txRunner);
+        await client.query('COMMIT');
+        return result;
+      } catch (err) {
+        await client.query('ROLLBACK');
+        throw err;
+      } finally {
+        client.release();
+      }
+    },
+    async close() {
+      await pool.end();
+    },
+  };
+}
+
+let cachedAppDbPromise = null;
+
+/**
+ * Returns a cached database adapter for serverless / production handlers:
+ * uses Supabase PostgreSQL when DATABASE_URL is set, otherwise local SQLite.
+ */
+export function getAppDatabase() {
+  if (!cachedAppDbPromise) {
+    cachedAppDbPromise = process.env.DATABASE_URL
+      ? initPgDatabase(process.env.DATABASE_URL)
+      : Promise.resolve(initDatabase());
+  }
+  return cachedAppDbPromise;
 }

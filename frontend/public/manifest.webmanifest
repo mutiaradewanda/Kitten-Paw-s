@@ -1,0 +1,19 @@
+{
+  "name": "Miaw Companion",
+  "short_name": "Miaw",
+  "description": "Kucing 2D interaktif, Form Harian, Kalender Tugas & Catatan",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#fcd7c7",
+  "theme_color": "#fcd7c7",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

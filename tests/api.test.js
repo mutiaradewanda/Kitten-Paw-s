@@ -292,4 +292,50 @@ test('Miaw full-stack API integration suite', async (t) => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  await t.test('Per-device X-Device-Id isolates tasks, notes, daily forms, and cat state between phones', async () => {
+    const wib = getWibParts();
+    const dl = `${wib.year}-${String(wib.month).padStart(2, '0')}-27`;
+    const phoneA = { 'Content-Type': 'application/json', 'X-Device-Id': 'phone-alpha-1111' };
+    const phoneB = { 'Content-Type': 'application/json', 'X-Device-Id': 'phone-beta-2222' };
+
+    // Phone A submits daily form and creates a task & note
+    const formA = await fetch(`${baseUrl}/api/daily-form`, {
+      method: 'POST',
+      headers: phoneA,
+      body: JSON.stringify({
+        masukKuliah: 'Ya',
+        adaTugas: 'Isi sendiri',
+        tasks: [{ title: 'Tugas HP A', deadlineDate: dl }],
+      }),
+    });
+    assert.equal(formA.status, 201);
+
+    const noteA = await fetch(`${baseUrl}/api/notes`, {
+      method: 'POST',
+      headers: phoneA,
+      body: JSON.stringify({ title: 'Catatan HP A', content: 'Rahasia A' }),
+    });
+    assert.equal(noteA.status, 201);
+
+    // Phone B sees 0 notifications, 0 notes, and can still submit its own daily form today
+    const homeB = await (await fetch(`${baseUrl}/api/home`, { headers: phoneB })).json();
+    assert.equal(homeB.notifications.length, 0);
+    assert.equal(homeB.catState.foodStock, 1);
+
+    const notesB = await (await fetch(`${baseUrl}/api/notes`, { headers: phoneB })).json();
+    assert.equal(notesB.notes.length, 0);
+
+    const formB = await fetch(`${baseUrl}/api/daily-form`, {
+      method: 'POST',
+      headers: phoneB,
+      body: JSON.stringify({ masukKuliah: 'Libur', adaTugas: 'Tidak ada' }),
+    });
+    assert.equal(formB.status, 201);
+
+    // Phone A still has only its own task
+    const homeA = await (await fetch(`${baseUrl}/api/home`, { headers: phoneA })).json();
+    assert.equal(homeA.notifications.length, 1);
+    assert.equal(homeA.notifications[0].title, 'Tugas HP A');
+  });
 });

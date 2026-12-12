@@ -95,6 +95,26 @@ function formatNote(row) {
   };
 }
 
+function resolveUserId(req) {
+  const raw = req.headers['x-device-id'];
+  if (typeof raw === 'string') {
+    const cleaned = raw.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+    if (cleaned.length >= 4) return cleaned;
+  }
+  return 'default';
+}
+
+function getOrCreateCatRow(db, userId) {
+  let row = db.prepare('SELECT * FROM user_cat_states WHERE user_id = ?').get(userId);
+  if (!row) {
+    db.prepare(
+      'INSERT INTO user_cat_states (user_id, food_stock, is_muted, last_fed_at) VALUES (?, 1, 0, NULL)'
+    ).run(userId);
+    row = db.prepare('SELECT * FROM user_cat_states WHERE user_id = ?').get(userId);
+  }
+  return row;
+}
+
 /**
  * Handles all /api/* HTTP routes against the SQLite database.
  */
@@ -108,6 +128,7 @@ export async function handleApiRequest(req, res, db) {
 
   try {
     const wib = getWibParts();
+    const userId = resolveUserId(req);
 
     if (req.method === 'GET' && pathname === '/api/health') {
       sendJson(res, 200, { status: 'ok', db: 'sqlite', wibDate: wib.wibDate, wibTime: wib.wibTime });
@@ -116,12 +137,12 @@ export async function handleApiRequest(req, res, db) {
 
     // Home state: cat food stock, mute, WIB time, and active task deadline notifications
     if (req.method === 'GET' && pathname === '/api/home') {
-      const catRow = db.prepare('SELECT * FROM cat_state WHERE id = 1').get();
+      const catRow = getOrCreateCatRow(db, userId);
       const pendingTasks = db.prepare(`
         SELECT * FROM tasks
-        WHERE status != 'Selesai'
+        WHERE user_id = ? AND status != 'Selesai'
         ORDER BY deadline_date ASC, id ASC
-      `).all();
+      `).all(userId);
 
       const notifications = pendingTasks.map((t) => {
         const isOverdue = t.deadline_date < wib.wibDate;
@@ -146,36 +167,38 @@ export async function handleApiRequest(req, res, db) {
 
     // Mute toggle for cat sound
     if (req.method === 'PATCH' && pathname === '/api/cat/mute') {
+      getOrCreateCatRow(db, userId);
       const body = await readJsonBody(req);
       const isMuted = body.isMuted ? 1 : 0;
-      db.prepare('UPDATE cat_state SET is_muted = ? WHERE id = 1').run(isMuted);
-      const updated = db.prepare('SELECT * FROM cat_state WHERE id = 1').get();
+      db.prepare('UPDATE user_cat_states SET is_muted = ? WHERE user_id = ?').run(isMuted, userId);
+      const updated = db.prepare('SELECT * FROM user_cat_states WHERE user_id = ?').get(userId);
       sendJson(res, 200, { catState: formatCatState(updated) });
       return true;
     }
 
     // Feed the cat using 1 portion of food stock
     if (req.method === 'POST' && pathname === '/api/cat/feed') {
-      const catRow = db.prepare('SELECT * FROM cat_state WHERE id = 1').get();
+      const catRow = getOrCreateCatRow(db, userId);
       if (!catRow || catRow.food_stock <= 0) {
         sendJson(res, 400, { error: 'Makanan kucing habis! Isi Form Harian untuk mendapatkan makanan kucing.' });
         return true;
       }
 
       const fedAt = `${wib.wibDate} ${wib.wibTime} WIB`;
-      db.prepare('UPDATE cat_state SET food_stock = food_stock - 1, last_fed_at = ? WHERE id = 1').run(fedAt);
-      const updated = db.prepare('SELECT * FROM cat_state WHERE id = 1').get();
+      db.prepare('UPDATE user_cat_states SET food_stock = food_stock - 1, last_fed_at = ? WHERE user_id = ?')
+        .run(fedAt, userId);
+      const updated = db.prepare('SELECT * FROM user_cat_states WHERE user_id = ?').get(userId);
       sendJson(res, 200, { catState: formatCatState(updated) });
       return true;
     }
 
-    // Daily check-in form (1 submission per WIB day, resets at 00:00 WIB)
+    // Daily check-in form (1 submission per WIB day per device, resets at 00:00 WIB)
     if (pathname === '/api/daily-form') {
       if (req.method === 'GET') {
         const wibDate = searchParams.get('date') && isValidIsoDate(searchParams.get('date'))
           ? searchParams.get('date')
           : wib.wibDate;
-        const row = db.prepare('SELECT * FROM daily_forms WHERE wib_date = ?').get(wibDate);
+        const row = db.prepare('SELECT * FROM daily_forms WHERE user_id = ? AND wib_date = ?').get(userId, wibDate);
         sendJson(res, 200, {
           wibDate,
           wibTime: wib.wibTime,
@@ -189,7 +212,7 @@ export async function handleApiRequest(req, res, db) {
       if (req.method === 'POST') {
         const body = await readJsonBody(req);
         const targetDate = body.wibDate && isValidIsoDate(body.wibDate) ? body.wibDate : wib.wibDate;
-        const existing = db.prepare('SELECT * FROM daily_forms WHERE wib_date = ?').get(targetDate);
+        const existing = db.prepare('SELECT * FROM daily_forms WHERE user_id = ? AND wib_date = ?').get(userId, targetDate);
         if (existing) {
           sendJson(res, 409, {
             error: 'Form harian sudah diisi hari ini. Form akan reset otomatis pukul 00.00 WIB.',
@@ -253,12 +276,15 @@ export async function handleApiRequest(req, res, db) {
         const primaryTask = normalizedTasks[0] || null;
         const createdTasks = [];
 
+        getOrCreateCatRow(db, userId);
+
         db.exec('BEGIN');
         try {
           const formInfo = db.prepare(`
-            INSERT INTO daily_forms (wib_date, masuk_kuliah, ada_tugas, custom_tugas, deadline_date, tasks_json)
-            VALUES (?, ?, ?, ?, ?, ?)
+            INSERT INTO daily_forms (user_id, wib_date, masuk_kuliah, ada_tugas, custom_tugas, deadline_date, tasks_json)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
           `).run(
+            userId,
             targetDate,
             masukKuliah,
             adaTugas,
@@ -268,22 +294,22 @@ export async function handleApiRequest(req, res, db) {
           );
 
           // Reward user with +1 cat food portion
-          db.prepare('UPDATE cat_state SET food_stock = food_stock + 1 WHERE id = 1').run();
+          db.prepare('UPDATE user_cat_states SET food_stock = food_stock + 1 WHERE user_id = ?').run(userId);
 
           const insertTaskStmt = db.prepare(`
-            INSERT INTO tasks (title, deadline_date, status, source)
-            VALUES (?, ?, 'Belum', 'daily_form')
+            INSERT INTO tasks (user_id, title, deadline_date, status, source)
+            VALUES (?, ?, ?, 'Belum', 'daily_form')
           `);
           const selectTaskStmt = db.prepare('SELECT * FROM tasks WHERE id = ?');
           for (const taskItem of normalizedTasks) {
-            const taskInfo = insertTaskStmt.run(taskItem.title, taskItem.deadlineDate);
+            const taskInfo = insertTaskStmt.run(userId, taskItem.title, taskItem.deadlineDate);
             const taskRow = selectTaskStmt.get(Number(taskInfo.lastInsertRowid));
             createdTasks.push(formatTask(taskRow));
           }
 
           db.exec('COMMIT');
           const submissionRow = db.prepare('SELECT * FROM daily_forms WHERE id = ?').get(Number(formInfo.lastInsertRowid));
-          const catRow = db.prepare('SELECT * FROM cat_state WHERE id = 1').get();
+          const catRow = db.prepare('SELECT * FROM user_cat_states WHERE user_id = ?').get(userId);
 
           sendJson(res, 201, {
             submission: formatDailyForm(submissionRow),
@@ -314,13 +340,13 @@ export async function handleApiRequest(req, res, db) {
           }
           const prefix = `${year}-${String(month).padStart(2, '0')}-%`;
           const rows = db.prepare(
-            'SELECT * FROM tasks WHERE deadline_date LIKE ? ORDER BY deadline_date ASC, id ASC'
-          ).all(prefix);
+            'SELECT * FROM tasks WHERE user_id = ? AND deadline_date LIKE ? ORDER BY deadline_date ASC, id ASC'
+          ).all(userId, prefix);
           sendJson(res, 200, { tasks: rows.map(formatTask) });
           return true;
         }
 
-        const rows = db.prepare('SELECT * FROM tasks ORDER BY deadline_date ASC, id ASC').all();
+        const rows = db.prepare('SELECT * FROM tasks WHERE user_id = ? ORDER BY deadline_date ASC, id ASC').all(userId);
         sendJson(res, 200, { tasks: rows.map(formatTask) });
         return true;
       }
@@ -345,8 +371,8 @@ export async function handleApiRequest(req, res, db) {
         }
 
         const info = db.prepare(
-          'INSERT INTO tasks (title, deadline_date, status, source) VALUES (?, ?, ?, ?)'
-        ).run(title, deadlineDate, status, 'manual');
+          'INSERT INTO tasks (user_id, title, deadline_date, status, source) VALUES (?, ?, ?, ?, ?)'
+        ).run(userId, title, deadlineDate, status, 'manual');
 
         const created = db.prepare('SELECT * FROM tasks WHERE id = ?').get(Number(info.lastInsertRowid));
         sendJson(res, 201, { task: formatTask(created) });
@@ -358,7 +384,7 @@ export async function handleApiRequest(req, res, db) {
     const taskMatch = pathname.match(/^\/api\/tasks\/(\d+)$/);
     if (taskMatch) {
       const taskId = Number(taskMatch[1]);
-      const existing = db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId);
+      const existing = db.prepare('SELECT * FROM tasks WHERE id = ? AND user_id = ?').get(taskId, userId);
       if (!existing) {
         sendJson(res, 404, { error: 'Tugas tidak ditemukan' });
         return true;
@@ -380,15 +406,15 @@ export async function handleApiRequest(req, res, db) {
           return true;
         }
 
-        db.prepare('UPDATE tasks SET status = ?, title = ?, deadline_date = ? WHERE id = ?')
-          .run(status, title, deadlineDate, taskId);
-        const updated = db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId);
+        db.prepare('UPDATE tasks SET status = ?, title = ?, deadline_date = ? WHERE id = ? AND user_id = ?')
+          .run(status, title, deadlineDate, taskId, userId);
+        const updated = db.prepare('SELECT * FROM tasks WHERE id = ? AND user_id = ?').get(taskId, userId);
         sendJson(res, 200, { task: formatTask(updated) });
         return true;
       }
 
       if (req.method === 'DELETE') {
-        db.prepare('DELETE FROM tasks WHERE id = ?').run(taskId);
+        db.prepare('DELETE FROM tasks WHERE id = ? AND user_id = ?').run(taskId, userId);
         sendJson(res, 200, { deletedId: taskId });
         return true;
       }
@@ -397,7 +423,7 @@ export async function handleApiRequest(req, res, db) {
     // Notes collection
     if (pathname === '/api/notes') {
       if (req.method === 'GET') {
-        const rows = db.prepare('SELECT * FROM notes ORDER BY id DESC').all();
+        const rows = db.prepare('SELECT * FROM notes WHERE user_id = ? ORDER BY id DESC').all(userId);
         sendJson(res, 200, { notes: rows.map(formatNote) });
         return true;
       }
@@ -416,8 +442,8 @@ export async function handleApiRequest(req, res, db) {
         const safeContent = (content || title).slice(0, 1000);
 
         const info = db.prepare(
-          'INSERT INTO notes (title, content, wib_date) VALUES (?, ?, ?)'
-        ).run(safeTitle, safeContent, wib.wibDate);
+          'INSERT INTO notes (user_id, title, content, wib_date) VALUES (?, ?, ?, ?)'
+        ).run(userId, safeTitle, safeContent, wib.wibDate);
 
         const created = db.prepare('SELECT * FROM notes WHERE id = ?').get(Number(info.lastInsertRowid));
         sendJson(res, 201, { note: formatNote(created) });
@@ -429,7 +455,7 @@ export async function handleApiRequest(req, res, db) {
     const noteMatch = pathname.match(/^\/api\/notes\/(\d+)$/);
     if (noteMatch) {
       const noteId = Number(noteMatch[1]);
-      const existing = db.prepare('SELECT * FROM notes WHERE id = ?').get(noteId);
+      const existing = db.prepare('SELECT * FROM notes WHERE id = ? AND user_id = ?').get(noteId, userId);
       if (!existing) {
         sendJson(res, 404, { error: 'Catatan tidak ditemukan' });
         return true;
@@ -444,14 +470,14 @@ export async function handleApiRequest(req, res, db) {
           ? body.content.trim().slice(0, 1000)
           : existing.content;
 
-        db.prepare('UPDATE notes SET title = ?, content = ? WHERE id = ?').run(title, content, noteId);
-        const updated = db.prepare('SELECT * FROM notes WHERE id = ?').get(noteId);
+        db.prepare('UPDATE notes SET title = ?, content = ? WHERE id = ? AND user_id = ?').run(title, content, noteId, userId);
+        const updated = db.prepare('SELECT * FROM notes WHERE id = ? AND user_id = ?').get(noteId, userId);
         sendJson(res, 200, { note: formatNote(updated) });
         return true;
       }
 
       if (req.method === 'DELETE') {
-        db.prepare('DELETE FROM notes WHERE id = ?').run(noteId);
+        db.prepare('DELETE FROM notes WHERE id = ? AND user_id = ?').run(noteId, userId);
         sendJson(res, 200, { deletedId: noteId });
         return true;
       }

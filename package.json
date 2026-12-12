@@ -5,10 +5,14 @@
   "type": "module",
   "main": "backend/server.js",
   "scripts": {
+    "postinstall": "npm --prefix frontend install",
     "start": "node backend/server.js",
     "dev:backend": "node backend/server.js",
     "dev:frontend": "npm --prefix frontend run dev",
     "build": "npm --prefix frontend run build",
     "test": "node --test tests/api.test.js"
+  },
+  "engines": {
+    "node": ">=22.13.0"
   }
 }

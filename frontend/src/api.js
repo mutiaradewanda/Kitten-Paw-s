@@ -61,9 +61,32 @@ export function getCountdownToWibMidnight(date = new Date()) {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
+const DEVICE_ID_KEY = 'miaw_device_id';
+
+function getOrCreateDeviceId() {
+  if (typeof window === 'undefined') return 'default';
+  try {
+    let existing = window.localStorage.getItem(DEVICE_ID_KEY);
+    if (existing && existing.length >= 4) return existing;
+    const generated =
+      typeof window.crypto?.randomUUID === 'function'
+        ? window.crypto.randomUUID()
+        : `dev-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    window.localStorage.setItem(DEVICE_ID_KEY, generated);
+    return generated;
+  } catch {
+    return 'default';
+  }
+}
+
 async function apiRequest(url, options = {}) {
+  const deviceId = getOrCreateDeviceId();
   const res = await fetch(url, {
-    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Device-Id': deviceId,
+      ...(options.headers || {}),
+    },
     ...options,
   });
   const data = await res.json().catch(() => ({}));

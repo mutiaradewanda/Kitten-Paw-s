@@ -1514,15 +1514,24 @@ button {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   padding: 10px;
   border-radius: 10px;
   background: #faf8f6;
   border: 1px solid var(--border-subtle);
 }
 
+.cal-status-item.is-editing {
+  display: block;
+}
+
+.cal-task-edit-form {
+  width: 100%;
+}
+
 .cal-task-info {
   min-width: 0;
+  flex: 1 1 auto;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -1549,13 +1558,13 @@ button {
 .cal-task-controls {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   flex-shrink: 0;
 }
 
 .status-select {
   min-height: 38px;
-  padding: 4px 8px;
+  padding: 4px 6px;
   border-radius: 8px;
   border: 1.5px solid #d5cdc6;
   background: #ffffff;
@@ -1580,14 +1589,20 @@ button {
   color: var(--done-green);
 }
 
+.task-edit-btn,
 .task-delete-btn {
-  width: 38px;
-  height: 38px;
+  width: 36px;
+  height: 36px;
   border-radius: 50%;
   color: var(--ink-secondary);
   display: inline-flex;
   align-items: center;
   justify-content: center;
+}
+
+.task-edit-btn:hover {
+  background: rgba(154, 102, 51, 0.12);
+  color: var(--caramel-hover);
 }
 
 .task-delete-btn:hover {

@@ -599,7 +599,7 @@ export function HomeScreen({
                 </button>
               </div>
               {notifCount === 0 ? (
-                <p className="notif-empty">Semua tugas sudah selesai!</p>
+                <p className="notif-empty">Belum ada deadline tugas. Tambahkan lewat Form Harian atau Kalender.</p>
               ) : (
                 <ul className="notif-list">
                   {notifications.slice(0, 5).map((n) => (

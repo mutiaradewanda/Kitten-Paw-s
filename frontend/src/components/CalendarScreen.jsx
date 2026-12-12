@@ -9,6 +9,7 @@ export function CalendarScreen({
   onShiftMonth,
   onSelectDay,
   onChangeTaskStatus,
+  onUpdateTask,
   onCreateTask,
   onDeleteTask,
 }) {
@@ -18,6 +19,12 @@ export function CalendarScreen({
   const [showQuickAdd, setShowQuickAdd] = useState(false);
   const [quickError, setQuickError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  const [editingTaskId, setEditingTaskId] = useState(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editDeadlineDate, setEditDeadlineDate] = useState('');
+  const [editError, setEditError] = useState('');
+  const [savingEdit, setSavingEdit] = useState(false);
 
   const daysInMonth = getDaysInMonth(year, month);
   const firstWeekday = (new Date(year, month - 1, 1).getDay() + 6) % 7;
@@ -45,6 +52,43 @@ export function CalendarScreen({
     setNewDeadlineDate(selectedIso);
     setQuickError('');
     setShowQuickAdd(true);
+  }
+
+  function startEditingTask(task) {
+    setEditingTaskId(task.id);
+    setEditTitle(task.title);
+    setEditDeadlineDate(task.deadlineDate);
+    setEditError('');
+  }
+
+  function cancelEditingTask() {
+    setEditingTaskId(null);
+    setEditTitle('');
+    setEditDeadlineDate('');
+    setEditError('');
+  }
+
+  async function handleEditTaskSubmit(e, taskId) {
+    e.preventDefault();
+    const title = editTitle.trim();
+    if (!title) {
+      setEditError('Judul tugas wajib diisi.');
+      return;
+    }
+    if (!editDeadlineDate) {
+      setEditError('Pilih tanggal deadline tugas.');
+      return;
+    }
+    setSavingEdit(true);
+    setEditError('');
+    try {
+      await onUpdateTask(taskId, { title, deadlineDate: editDeadlineDate });
+      cancelEditingTask();
+    } catch (err) {
+      setEditError(err.message);
+    } finally {
+      setSavingEdit(false);
+    }
   }
 
   async function handleQuickAddSubmit(e) {
@@ -160,45 +204,107 @@ export function CalendarScreen({
 
           {visibleTasks.length === 0 ? (
             <div className="state-box state-box-compact">
-              <p className="state-title">Tidak ada tugas pada tanggal ini</p>
+              <p className="state-title">
+                {filterMode === 'day' ? 'Tidak ada tugas pada tanggal ini' : 'Tidak ada tugas pada bulan ini'}
+              </p>
               <p className="state-desc">Tambahkan tugas baru di bawah atau melalui Form Harian.</p>
             </div>
           ) : (
             <ul className="cal-status-list">
-              {visibleTasks.map((task) => (
-                <li key={task.id} className={`cal-status-item status-${task.status.toLowerCase()}`}>
-                  <div className="cal-task-info">
-                    <span className="cal-task-title">{task.title}</span>
-                    <span className="cal-task-date">Deadline: {task.deadlineDate}</span>
-                  </div>
-                  <div className="cal-task-controls">
-                    <label htmlFor={`status-select-${task.id}`} className="sr-only">
-                      Status untuk {task.title}
-                    </label>
-                    <select
-                      id={`status-select-${task.id}`}
-                      className={`status-select status-${task.status.toLowerCase()}`}
-                      value={task.status}
-                      onChange={(e) => onChangeTaskStatus(task.id, e.target.value)}
-                    >
-                      <option value="Belum">Belum</option>
-                      <option value="Proses">Proses</option>
-                      <option value="Selesai">Selesai</option>
-                    </select>
-                    <button
-                      type="button"
-                      className="task-delete-btn"
-                      aria-label={`Hapus ${task.title}`}
-                      onClick={() => onDeleteTask(task.id)}
-                    >
-                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                        <polyline points="3 6 5 6 21 6" />
-                        <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
-                      </svg>
-                    </button>
-                  </div>
-                </li>
-              ))}
+              {visibleTasks.map((task) => {
+                const isEditing = editingTaskId === task.id;
+                return (
+                  <li key={task.id} className={`cal-status-item status-${task.status.toLowerCase()} ${isEditing ? 'is-editing' : ''}`}>
+                    {isEditing ? (
+                      <form
+                        className="cal-task-edit-form"
+                        onSubmit={(e) => handleEditTaskSubmit(e, task.id)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Escape') cancelEditingTask();
+                        }}
+                        noValidate
+                      >
+                        <div className="form-field">
+                          <label htmlFor={`edit-task-title-${task.id}`}>Judul tugas</label>
+                          <input
+                            id={`edit-task-title-${task.id}`}
+                            type="text"
+                            maxLength={80}
+                            value={editTitle}
+                            onChange={(e) => setEditTitle(e.target.value)}
+                            autoFocus
+                          />
+                        </div>
+                        <div className="form-field">
+                          <label htmlFor={`edit-task-deadline-${task.id}`}>Deadline tugas</label>
+                          <input
+                            id={`edit-task-deadline-${task.id}`}
+                            type="date"
+                            value={editDeadlineDate}
+                            onChange={(e) => setEditDeadlineDate(e.target.value)}
+                            required
+                          />
+                        </div>
+                        {editError && <p className="form-error" role="alert">{editError}</p>}
+                        <div className="modal-actions">
+                          <button type="button" className="secondary-text-btn" onClick={cancelEditingTask}>
+                            Batal
+                          </button>
+                          <button type="submit" className="primary-btn" disabled={savingEdit}>
+                            {savingEdit ? 'Menyimpan...' : 'Simpan'}
+                          </button>
+                        </div>
+                      </form>
+                    ) : (
+                      <>
+                        <div className="cal-task-info">
+                          <span className="cal-task-title">{task.title}</span>
+                          <span className="cal-task-date">Deadline: {task.deadlineDate}</span>
+                        </div>
+                        <div className="cal-task-controls">
+                          <label htmlFor={`status-select-${task.id}`} className="sr-only">
+                            Status untuk {task.title}
+                          </label>
+                          <select
+                            id={`status-select-${task.id}`}
+                            className={`status-select status-${task.status.toLowerCase()}`}
+                            value={task.status}
+                            onChange={(e) => onChangeTaskStatus(task.id, e.target.value)}
+                          >
+                            <option value="Belum">Belum</option>
+                            <option value="Proses">Proses</option>
+                            <option value="Selesai">Selesai</option>
+                          </select>
+                          <button
+                            type="button"
+                            className="task-edit-btn"
+                            aria-label={`Edit ${task.title}`}
+                            title="Edit tugas"
+                            onClick={() => startEditingTask(task)}
+                          >
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                              <path d="M12 20h9" />
+                              <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+                            </svg>
+                          </button>
+                          <button
+                            type="button"
+                            className="task-delete-btn"
+                            aria-label={`Hapus ${task.title}`}
+                            title="Hapus tugas"
+                            onClick={() => onDeleteTask(task.id)}
+                          >
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                              <polyline points="3 6 5 6 21 6" />
+                              <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+                            </svg>
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           )}
 

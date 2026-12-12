@@ -2,7 +2,6 @@ import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { getWibParts } from './wib.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_DB_PATH = path.resolve(__dirname, '../data/miaw.db');
@@ -72,17 +71,8 @@ export function initDatabase(dbPath = process.env.MIAW_DB_PATH || DEFAULT_DB_PAT
     db.prepare('INSERT INTO cat_state (id, food_stock, is_muted, last_fed_at) VALUES (1, 1, 0, NULL)').run();
   }
 
-  // Seed one helpful sample deadline task & note on fresh database so Calendar & Notifications are immediately demonstrable
-  const taskCount = db.prepare('SELECT COUNT(*) AS count FROM tasks').get().count;
-  if (taskCount === 0) {
-    const { year, month } = getWibParts();
-    const ym = `${year}-${String(month).padStart(2, '0')}`;
-    const insertTask = db.prepare(
-      'INSERT INTO tasks (title, deadline_date, status, source) VALUES (?, ?, ?, ?)'
-    );
-    insertTask.run('Laprak Praktikum', `${ym}-12`, 'Belum', 'seed');
-    insertTask.run('Tugas Teori Mingguan', `${ym}-15`, 'Proses', 'seed');
-  }
+  // Hapus data contoh bawaan ('seed') agar notifikasi hanya muncul dari tugas yang benar-benar diinput user
+  db.prepare("DELETE FROM tasks WHERE source = 'seed'").run();
 
   return db;
 }

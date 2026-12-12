@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { createAppServer } from '../backend/server.js';
 import { getWibParts } from '../backend/wib.js';
 
@@ -31,7 +34,7 @@ test('Miaw full-stack API integration suite', async (t) => {
     assert.equal(home.catState.foodStock, 1);
     assert.equal(home.catState.isMuted, false);
     assert.ok(Array.isArray(home.notifications));
-    assert.ok(home.notifications.length >= 2);
+    assert.equal(home.notifications.length, 0);
   });
 
   await t.test('Daily form allows 1 submission per WIB day, grants +1 cat food, and creates calendar deadline task', async () => {
@@ -132,6 +135,18 @@ test('Miaw full-stack API integration suite', async (t) => {
     assert.equal(patchSelesai.status, 200);
     assert.equal((await patchSelesai.json()).task.status, 'Selesai');
 
+    // Title & deadlineDate editing works too
+    const editedDeadline = `${wib.year}-${String(wib.month).padStart(2, '0')}-24`;
+    const patchDetails = await fetch(`${baseUrl}/api/tasks/${algoTask.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'Tugas Algoritma Lanjut', deadlineDate: editedDeadline }),
+    });
+    assert.equal(patchDetails.status, 200);
+    const updatedDetails = await patchDetails.json();
+    assert.equal(updatedDetails.task.title, 'Tugas Algoritma Lanjut');
+    assert.equal(updatedDetails.task.deadlineDate, editedDeadline);
+
     // Invalid status fails with 400
     const badStatus = await fetch(`${baseUrl}/api/tasks/${algoTask.id}`, {
       method: 'PATCH',
@@ -218,5 +233,63 @@ test('Miaw full-stack API integration suite', async (t) => {
     assert.equal(laprakCreated.createdTasks.length, 2);
     assert.equal(laprakCreated.createdTasks[0].title, 'Laprak Fisika');
     assert.equal(laprakCreated.createdTasks[1].title, 'Laprak Kimia');
+  });
+
+  await t.test('Built frontend index.html and MP3 audio assets are served with correct MIME types', async () => {
+    const indexRes = await fetch(`${baseUrl}/`);
+    assert.equal(indexRes.status, 200);
+    assert.match(indexRes.headers.get('content-type') || '', /^text\/html/);
+    const html = await indexRes.text();
+    assert.match(html, /<div id="root"><\/div>/);
+
+    const assetsDir = path.resolve('frontend/dist/assets');
+    const mp3Files = fs.readdirSync(assetsDir).filter((f) => f.endsWith('.mp3'));
+    assert.ok(mp3Files.length >= 2);
+    for (const file of mp3Files) {
+      const mp3Res = await fetch(`${baseUrl}/assets/${file}`);
+      assert.equal(mp3Res.status, 200);
+      assert.equal(mp3Res.headers.get('content-type'), 'audio/mpeg');
+    }
+  });
+
+  await t.test('User-created tasks and notifications persist in SQLite across server restarts', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'miaw-persist-'));
+    const dbFile = path.join(tmpDir, 'miaw-test.db');
+    try {
+      // Session 1: fresh DB has no notifications, then user adds a task
+      const s1 = createAppServer({ dbPath: dbFile });
+      await new Promise((resolve) => s1.listen(0, '127.0.0.1', resolve));
+      const url1 = `http://127.0.0.1:${s1.address().port}`;
+
+      const emptyHome = await (await fetch(`${url1}/api/home`)).json();
+      assert.equal(emptyHome.notifications.length, 0);
+
+      const wib = getWibParts();
+      const dl = `${wib.year}-${String(wib.month).padStart(2, '0')}-28`;
+      const createRes = await fetch(`${url1}/api/tasks`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: 'Tugas Persistent', deadlineDate: dl }),
+      });
+      assert.equal(createRes.status, 201);
+
+      s1.db.close();
+      await new Promise((resolve) => s1.close(resolve));
+
+      // Session 2: reopen same SQLite DB; user task and notification remain stored
+      const s2 = createAppServer({ dbPath: dbFile });
+      await new Promise((resolve) => s2.listen(0, '127.0.0.1', resolve));
+      const url2 = `http://127.0.0.1:${s2.address().port}`;
+
+      const restoredHome = await (await fetch(`${url2}/api/home`)).json();
+      assert.equal(restoredHome.notifications.length, 1);
+      assert.equal(restoredHome.notifications[0].title, 'Tugas Persistent');
+      assert.equal(restoredHome.notifications[0].deadlineDate, dl);
+
+      s2.db.close();
+      await new Promise((resolve) => s2.close(resolve));
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });

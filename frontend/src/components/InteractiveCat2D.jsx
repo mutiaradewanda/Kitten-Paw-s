@@ -3,6 +3,15 @@
  * Every posture (walk, idle, stretch, sleep, eat) transitions smoothly
  * via CSS transforms on the same SVG parts so there is never an abrupt swap.
  */
+const BEHAVIOR_LABELS = {
+  eat: 'sedang makan',
+  sleep: 'sedang tidur',
+  stretch: 'sedang meregangkan badan',
+  run: 'sedang berlari mengejar bola',
+  walk: 'sedang berjalan santai',
+  idle: 'sedang santai',
+};
+
 export function InteractiveCat2D({
   behavior,
   posX,
@@ -14,6 +23,7 @@ export function InteractiveCat2D({
 }) {
   const flipScale = facing === 'left' ? -1 : 1;
   const depthScale = Math.max(0.75, Math.min(1.16, 1 + posZ * 0.0018));
+  const stateLabel = BEHAVIOR_LABELS[behavior] || 'sedang santai';
 
   return (
     <div
@@ -45,7 +55,7 @@ export function InteractiveCat2D({
         type="button"
         className={`cat-2d-btn cat-rig-state-${behavior}`}
         onClick={onClickCat}
-        aria-label="Sentuh kucing untuk menyapa dan mendengar suara miaw"
+        aria-label={`Kucing ${stateLabel}, sentuh untuk menyapa dan mendengar suara miaw`}
       >
         <div className="cat-flip-box" style={{ transform: `scaleX(${flipScale})` }}>
           <svg className="cat-svg" viewBox="0 0 160 116" fill="none" aria-hidden="true">

@@ -294,6 +294,14 @@ export default function App() {
     }
   }
 
+  async function handleUpdateTask(taskId, { title, deadlineDate }) {
+    await miawApi.updateTask(taskId, { title, deadlineDate });
+    await refreshCalendarTasks(calYear, calMonth);
+    const homeRes = await miawApi.getHome();
+    setNotifications(homeRes.notifications || []);
+    showToast('Tugas diperbarui');
+  }
+
   async function handleCreateTask({ title, deadlineDate }) {
     await miawApi.createTask({ title, deadlineDate, status: 'Belum' });
     await refreshCalendarTasks(calYear, calMonth);
@@ -412,6 +420,7 @@ export default function App() {
                   onShiftMonth={handleShiftMonth}
                   onSelectDay={setSelectedDay}
                   onChangeTaskStatus={handleChangeTaskStatus}
+                  onUpdateTask={handleUpdateTask}
                   onCreateTask={handleCreateTask}
                   onDeleteTask={handleDeleteTask}
                 />

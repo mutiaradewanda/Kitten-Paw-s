@@ -40,3 +40,14 @@ export function isValidIsoDate(str) {
   const dt = new Date(Date.UTC(y, m - 1, d));
   return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
 }
+
+export function isValidTime24(str) {
+  return typeof str === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(str);
+}
+
+export function addDaysIso(isoDate, days) {
+  if (!isValidIsoDate(isoDate)) return '';
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + days));
+  return dt.toISOString().slice(0, 10);
+}

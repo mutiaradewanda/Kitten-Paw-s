@@ -1,8 +1,10 @@
-import { getWibParts, isValidIsoDate } from './wib.js';
+import { getWibParts, isValidIsoDate, isValidTime24 } from './wib.js';
+import { getVapidConfig, runScheduledPushReminders, sendPushToUserSubscriptions } from './push.js';
 
 const VALID_MASUK_KULIAH = new Set(['Ya', 'Libur']);
 const VALID_ADA_TUGAS = new Set(['Tidak ada', 'Tugas teori', 'Laprak', 'Isi sendiri']);
 const VALID_TASK_STATUS = new Set(['Belum', 'Proses', 'Selesai']);
+const DAILY_FORM_LIMIT = 5;
 
 function sendJson(res, status, payload) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -61,6 +63,7 @@ function formatTask(row) {
     id: row.id,
     title: row.title,
     deadlineDate: row.deadline_date,
+    deadlineTime: row.deadline_time || null,
     status: row.status,
     source: row.source,
     createdAt: row.created_at,
@@ -158,17 +161,21 @@ export async function handleApiRequest(req, res, db) {
       const pendingTasks = await db.all(
         `SELECT * FROM tasks
          WHERE user_id = ? AND status != 'Selesai'
-         ORDER BY deadline_date ASC, id ASC`,
+         ORDER BY deadline_date ASC, COALESCE(deadline_time, '23:59') ASC, id ASC`,
         [userId]
       );
 
+      const nowTime = wib.wibTime.slice(0, 5);
       const notifications = pendingTasks.map((t) => {
-        const isOverdue = t.deadline_date < wib.wibDate;
+        const isOverdue =
+          t.deadline_date < wib.wibDate ||
+          (t.deadline_date === wib.wibDate && Boolean(t.deadline_time) && t.deadline_time < nowTime);
         const isToday = t.deadline_date === wib.wibDate;
         return {
           id: t.id,
           title: t.title,
           deadlineDate: t.deadline_date,
+          deadlineTime: t.deadline_time || null,
           status: t.status,
           urgency: isOverdue ? 'overdue' : isToday ? 'today' : 'upcoming',
         };
@@ -212,21 +219,26 @@ export async function handleApiRequest(req, res, db) {
       return true;
     }
 
-    // Daily check-in form (1 submission per WIB day per device, resets at 00:00 WIB)
+    // Daily check-in form (up to 5 submissions per WIB day per device, resets at 00:00 WIB)
     if (pathname === '/api/daily-form') {
       if (req.method === 'GET') {
         const wibDate = searchParams.get('date') && isValidIsoDate(searchParams.get('date'))
           ? searchParams.get('date')
           : wib.wibDate;
-        const row = await db.get(
-          'SELECT * FROM daily_forms WHERE user_id = ? AND wib_date = ?',
+        const rows = await db.all(
+          'SELECT * FROM daily_forms WHERE user_id = ? AND wib_date = ? ORDER BY id DESC',
           [userId, wibDate]
         );
+        const submissionsToday = rows.length;
         sendJson(res, 200, {
           wibDate,
           wibTime: wib.wibTime,
-          submittedToday: Boolean(row),
-          submission: formatDailyForm(row),
+          dailyLimit: DAILY_FORM_LIMIT,
+          submissionsToday,
+          remainingToday: Math.max(0, DAILY_FORM_LIMIT - submissionsToday),
+          submittedToday: submissionsToday >= DAILY_FORM_LIMIT,
+          submission: formatDailyForm(rows[0] || null),
+          submissions: rows.map(formatDailyForm),
           nextResetWib: '00:00 WIB',
         });
         return true;
@@ -235,13 +247,14 @@ export async function handleApiRequest(req, res, db) {
       if (req.method === 'POST') {
         const body = await readJsonBody(req);
         const targetDate = body.wibDate && isValidIsoDate(body.wibDate) ? body.wibDate : wib.wibDate;
-        const existing = await db.get(
-          'SELECT * FROM daily_forms WHERE user_id = ? AND wib_date = ?',
+        const countRow = await db.get(
+          'SELECT COUNT(*) AS count FROM daily_forms WHERE user_id = ? AND wib_date = ?',
           [userId, targetDate]
         );
-        if (existing) {
+        const countToday = Number(countRow?.count || 0);
+        if (countToday >= DAILY_FORM_LIMIT) {
           sendJson(res, 409, {
-            error: 'Form harian sudah diisi hari ini. Form akan reset otomatis pukul 00.00 WIB.',
+            error: `Form harian sudah mencapai batas ${DAILY_FORM_LIMIT} kali hari ini. Form akan reset otomatis pukul 00.00 WIB.`,
           });
           return true;
         }
@@ -250,6 +263,7 @@ export async function handleApiRequest(req, res, db) {
         const adaTugas = body.adaTugas;
         const customTugas = typeof body.customTugas === 'string' ? body.customTugas.trim() : '';
         const deadlineDate = typeof body.deadlineDate === 'string' ? body.deadlineDate.trim() : '';
+        const deadlineTime = typeof body.deadlineTime === 'string' ? body.deadlineTime.trim() : '';
 
         if (!VALID_MASUK_KULIAH.has(masukKuliah)) {
           sendJson(res, 400, { error: 'Pilih jawaban untuk pertanyaan "Hari ini masuk kuliah?".' });
@@ -270,6 +284,7 @@ export async function handleApiRequest(req, res, db) {
             for (const item of body.tasks) {
               const title = typeof item?.title === 'string' ? item.title.trim() : '';
               const itemDeadline = typeof item?.deadlineDate === 'string' ? item.deadlineDate.trim() : '';
+              const itemTime = typeof item?.deadlineTime === 'string' ? item.deadlineTime.trim() : '';
               if (!title || title.length > 80) {
                 sendJson(res, 400, { error: 'Isi nama tugas Anda (maksimal 80 karakter).' });
                 return true;
@@ -278,7 +293,15 @@ export async function handleApiRequest(req, res, db) {
                 sendJson(res, 400, { error: 'Pilih tanggal deadline tugas yang valid (YYYY-MM-DD).' });
                 return true;
               }
-              normalizedTasks.push({ title, deadlineDate: itemDeadline });
+              if (itemTime && !isValidTime24(itemTime)) {
+                sendJson(res, 400, { error: 'Format jam deadline tidak valid (HH:MM).' });
+                return true;
+              }
+              normalizedTasks.push({
+                title,
+                deadlineDate: itemDeadline,
+                deadlineTime: itemTime || null,
+              });
             }
           } else if (adaTugas === 'Isi sendiri') {
             if (!customTugas || customTugas.length > 80) {
@@ -289,13 +312,29 @@ export async function handleApiRequest(req, res, db) {
               sendJson(res, 400, { error: 'Pilih tanggal deadline tugas yang valid (YYYY-MM-DD).' });
               return true;
             }
-            normalizedTasks.push({ title: customTugas, deadlineDate });
+            if (deadlineTime && !isValidTime24(deadlineTime)) {
+              sendJson(res, 400, { error: 'Format jam deadline tidak valid (HH:MM).' });
+              return true;
+            }
+            normalizedTasks.push({
+              title: customTugas,
+              deadlineDate,
+              deadlineTime: deadlineTime || null,
+            });
           } else {
             if (!isValidIsoDate(deadlineDate)) {
               sendJson(res, 400, { error: 'Pilih tanggal deadline tugas yang valid (YYYY-MM-DD).' });
               return true;
             }
-            normalizedTasks.push({ title: adaTugas, deadlineDate });
+            if (deadlineTime && !isValidTime24(deadlineTime)) {
+              sendJson(res, 400, { error: 'Format jam deadline tidak valid (HH:MM).' });
+              return true;
+            }
+            normalizedTasks.push({
+              title: adaTugas,
+              deadlineDate,
+              deadlineTime: deadlineTime || null,
+            });
           }
         }
 
@@ -325,9 +364,9 @@ export async function handleApiRequest(req, res, db) {
           const createdTasks = [];
           for (const taskItem of normalizedTasks) {
             const taskInfo = await tx.run(
-              `INSERT INTO tasks (user_id, title, deadline_date, status, source)
-               VALUES (?, ?, ?, 'Belum', 'daily_form')`,
-              [userId, taskItem.title, taskItem.deadlineDate]
+              `INSERT INTO tasks (user_id, title, deadline_date, deadline_time, status, source)
+               VALUES (?, ?, ?, ?, 'Belum', 'daily_form')`,
+              [userId, taskItem.title, taskItem.deadlineDate, taskItem.deadlineTime]
             );
             const taskRow = await tx.get('SELECT * FROM tasks WHERE id = ?', [taskInfo.lastInsertRowid]);
             createdTasks.push(formatTask(taskRow));
@@ -339,8 +378,13 @@ export async function handleApiRequest(req, res, db) {
           );
           const catRow = await tx.get('SELECT * FROM user_cat_states WHERE user_id = ?', [userId]);
 
+          const submissionsToday = countToday + 1;
           return {
             submission: formatDailyForm(submissionRow),
+            dailyLimit: DAILY_FORM_LIMIT,
+            submissionsToday,
+            remainingToday: Math.max(0, DAILY_FORM_LIMIT - submissionsToday),
+            submittedToday: submissionsToday >= DAILY_FORM_LIMIT,
             catState: formatCatState(catRow),
             createdTask: createdTasks[0] || null,
             createdTasks,
@@ -367,7 +411,7 @@ export async function handleApiRequest(req, res, db) {
           }
           const prefix = `${year}-${String(month).padStart(2, '0')}-%`;
           const rows = await db.all(
-            'SELECT * FROM tasks WHERE user_id = ? AND deadline_date LIKE ? ORDER BY deadline_date ASC, id ASC',
+            "SELECT * FROM tasks WHERE user_id = ? AND deadline_date LIKE ? ORDER BY deadline_date ASC, COALESCE(deadline_time, '23:59') ASC, id ASC",
             [userId, prefix]
           );
           sendJson(res, 200, { tasks: rows.map(formatTask) });
@@ -375,7 +419,7 @@ export async function handleApiRequest(req, res, db) {
         }
 
         const rows = await db.all(
-          'SELECT * FROM tasks WHERE user_id = ? ORDER BY deadline_date ASC, id ASC',
+          "SELECT * FROM tasks WHERE user_id = ? ORDER BY deadline_date ASC, COALESCE(deadline_time, '23:59') ASC, id ASC",
           [userId]
         );
         sendJson(res, 200, { tasks: rows.map(formatTask) });
@@ -386,6 +430,7 @@ export async function handleApiRequest(req, res, db) {
         const body = await readJsonBody(req);
         const title = typeof body.title === 'string' ? body.title.trim() : '';
         const deadlineDate = typeof body.deadlineDate === 'string' ? body.deadlineDate.trim() : '';
+        const deadlineTime = typeof body.deadlineTime === 'string' ? body.deadlineTime.trim() : '';
         const status = body.status || 'Belum';
 
         if (!title || title.length > 80) {
@@ -396,14 +441,18 @@ export async function handleApiRequest(req, res, db) {
           sendJson(res, 400, { error: 'Tanggal deadline tidak valid (YYYY-MM-DD).' });
           return true;
         }
+        if (deadlineTime && !isValidTime24(deadlineTime)) {
+          sendJson(res, 400, { error: 'Format jam deadline tidak valid (HH:MM).' });
+          return true;
+        }
         if (!VALID_TASK_STATUS.has(status)) {
           sendJson(res, 400, { error: 'Status harus Belum, Proses, atau Selesai.' });
           return true;
         }
 
         const info = await db.run(
-          'INSERT INTO tasks (user_id, title, deadline_date, status, source) VALUES (?, ?, ?, ?, ?)',
-          [userId, title, deadlineDate, status, 'manual']
+          'INSERT INTO tasks (user_id, title, deadline_date, deadline_time, status, source) VALUES (?, ?, ?, ?, ?, ?)',
+          [userId, title, deadlineDate, deadlineTime || null, status, 'manual']
         );
 
         const created = await db.get('SELECT * FROM tasks WHERE id = ?', [info.lastInsertRowid]);
@@ -437,10 +486,19 @@ export async function handleApiRequest(req, res, db) {
           sendJson(res, 400, { error: 'Tanggal deadline tidak valid.' });
           return true;
         }
+        let deadlineTime = existing.deadline_time;
+        if (body.deadlineTime !== undefined) {
+          const rawTime = typeof body.deadlineTime === 'string' ? body.deadlineTime.trim() : '';
+          if (rawTime && !isValidTime24(rawTime)) {
+            sendJson(res, 400, { error: 'Format jam deadline tidak valid (HH:MM).' });
+            return true;
+          }
+          deadlineTime = rawTime || null;
+        }
 
         await db.run(
-          'UPDATE tasks SET status = ?, title = ?, deadline_date = ? WHERE id = ? AND user_id = ?',
-          [status, title, deadlineDate, taskId, userId]
+          'UPDATE tasks SET status = ?, title = ?, deadline_date = ?, deadline_time = ? WHERE id = ? AND user_id = ?',
+          [status, title, deadlineDate, deadlineTime, taskId, userId]
         );
         const updated = await db.get('SELECT * FROM tasks WHERE id = ? AND user_id = ?', [taskId, userId]);
         sendJson(res, 200, { task: formatTask(updated) });
@@ -519,6 +577,75 @@ export async function handleApiRequest(req, res, db) {
         sendJson(res, 200, { deletedId: noteId });
         return true;
       }
+    }
+
+    // Web Push (VAPID) subscription & reminder endpoints
+    if (req.method === 'GET' && pathname === '/api/push/public-key') {
+      const { enabled, publicKey } = getVapidConfig();
+      sendJson(res, 200, { enabled, publicKey: enabled ? publicKey : '' });
+      return true;
+    }
+
+    if (pathname === '/api/push/subscribe') {
+      if (req.method === 'POST') {
+        const body = await readJsonBody(req);
+        const sub = body?.subscription;
+        if (!sub || typeof sub.endpoint !== 'string' || !sub.endpoint) {
+          sendJson(res, 400, { error: 'Invalid push subscription' });
+          return true;
+        }
+        const serialized = JSON.stringify(sub);
+        const existing = await db.get('SELECT id FROM push_subscriptions WHERE endpoint = ?', [sub.endpoint]);
+        if (existing) {
+          await db.run(
+            'UPDATE push_subscriptions SET user_id = ?, subscription_json = ? WHERE id = ?',
+            [userId, serialized, existing.id]
+          );
+        } else {
+          await db.run(
+            'INSERT INTO push_subscriptions (user_id, endpoint, subscription_json) VALUES (?, ?, ?)',
+            [userId, sub.endpoint, serialized]
+          );
+        }
+        sendJson(res, 201, { subscribed: true });
+        return true;
+      }
+
+      if (req.method === 'DELETE') {
+        const body = await readJsonBody(req);
+        const endpoint = typeof body?.endpoint === 'string' ? body.endpoint : '';
+        if (endpoint) {
+          await db.run('DELETE FROM push_subscriptions WHERE endpoint = ? AND user_id = ?', [endpoint, userId]);
+        }
+        sendJson(res, 200, { unsubscribed: true });
+        return true;
+      }
+    }
+
+    if (req.method === 'POST' && pathname === '/api/push/test') {
+      const result = await sendPushToUserSubscriptions(db, userId, {
+        title: 'Tes Notifikasi Miaw',
+        body: 'Notifikasi HP aktif! Pengingat H-1 deadline & Form Harian jam 21:00 WIB siap masuk ke bar notifikasi.',
+        tag: 'miaw-push-test',
+        url: '/',
+      });
+      sendJson(res, 200, result);
+      return true;
+    }
+
+    if ((req.method === 'GET' || req.method === 'POST') && pathname === '/api/cron/reminders') {
+      const cronSecret = (process.env.CRON_SECRET || '').trim();
+      if (cronSecret) {
+        const authHeader = req.headers.authorization || '';
+        const querySecret = searchParams.get('secret') || '';
+        if (authHeader !== `Bearer ${cronSecret}` && querySecret !== cronSecret) {
+          sendJson(res, 401, { error: 'Unauthorized' });
+          return true;
+        }
+      }
+      const summary = await runScheduledPushReminders(db);
+      sendJson(res, 200, summary);
+      return true;
     }
 
     sendJson(res, 404, { error: 'API endpoint not found' });

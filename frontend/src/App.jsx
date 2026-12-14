@@ -6,6 +6,11 @@ import { HomeScreen } from './components/HomeScreen.jsx';
 import { DailyFormScreen } from './components/DailyFormScreen.jsx';
 import { CalendarScreen } from './components/CalendarScreen.jsx';
 import { NotesScreen } from './components/NotesScreen.jsx';
+import {
+  checkAndSendReminders,
+  registerServiceWorker,
+  syncPushSubscription,
+} from './notifications/reminderScheduler.js';
 
 const CAT_EAT_DURATION_MS = 15 * 60 * 1000;      // 15 menit makan
 const CAT_STRETCH_DURATION_MS = 5 * 1000;        // 5 detik stretching
@@ -138,19 +143,25 @@ export default function App() {
   }, [refreshHomeAndForm, refreshCalendarTasks, refreshNotes, calYear, calMonth]);
 
   useEffect(() => {
+    registerServiceWorker().then(() => syncPushSubscription());
     loadAll();
   }, [loadAll]);
 
-  // Auto-check WIB 00:00 daily reset every 30 seconds while open
+  // Check OS notifications (H-1 task deadline & 21:00 WIB daily form reminder) + WIB 00:00 reset
+  useEffect(() => {
+    checkAndSendReminders({ notifications, formState });
+  }, [notifications, formState]);
+
   useEffect(() => {
     const id = setInterval(() => {
       const nowWib = getWibNowParts();
       if (formState && formState.wibDate !== nowWib.wibDate) {
         refreshHomeAndForm().catch(() => {});
       }
+      checkAndSendReminders({ notifications, formState });
     }, 30000);
     return () => clearInterval(id);
-  }, [formState, refreshHomeAndForm]);
+  }, [formState, notifications, refreshHomeAndForm]);
 
   async function handleToggleMute() {
     const nextMuted = !catState.isMuted;
@@ -294,16 +305,16 @@ export default function App() {
     }
   }
 
-  async function handleUpdateTask(taskId, { title, deadlineDate }) {
-    await miawApi.updateTask(taskId, { title, deadlineDate });
+  async function handleUpdateTask(taskId, { title, deadlineDate, deadlineTime }) {
+    await miawApi.updateTask(taskId, { title, deadlineDate, deadlineTime });
     await refreshCalendarTasks(calYear, calMonth);
     const homeRes = await miawApi.getHome();
     setNotifications(homeRes.notifications || []);
     showToast('Tugas diperbarui');
   }
 
-  async function handleCreateTask({ title, deadlineDate }) {
-    await miawApi.createTask({ title, deadlineDate, status: 'Belum' });
+  async function handleCreateTask({ title, deadlineDate, deadlineTime }) {
+    await miawApi.createTask({ title, deadlineDate, deadlineTime, status: 'Belum' });
     await refreshCalendarTasks(calYear, calMonth);
     const homeRes = await miawApi.getHome();
     setNotifications(homeRes.notifications || []);
@@ -431,6 +442,7 @@ export default function App() {
                   catState={catState}
                   catPhase={catPhase}
                   notifications={notifications}
+                  formState={formState}
                   onToggleMute={handleToggleMute}
                   onFeedCat={handleFeedCat}
                   onStartEating={startEatingSession}

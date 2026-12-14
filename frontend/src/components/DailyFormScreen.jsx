@@ -5,14 +5,27 @@ export function DailyFormScreen({ formState, onSubmitForm, onGoToHome }) {
   const [masukKuliah, setMasukKuliah] = useState('Ya');
   const [adaTugas, setAdaTugas] = useState('Tidak ada');
   const [customTasks, setCustomTasks] = useState(() => [
-    { id: 1, title: '', deadlineDate: getWibNowParts().wibDate },
+    { id: 1, title: '', deadlineDate: getWibNowParts().wibDate, deadlineTime: '23:59' },
   ]);
   const nextTaskKeyRef = useRef(2);
   const [formError, setFormError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
+  const dailyLimit = formState?.dailyLimit ?? 5;
+  const submissionsToday = formState?.submissionsToday ?? 0;
+  const remainingToday = formState?.remainingToday ?? Math.max(0, dailyLimit - submissionsToday);
   const submittedToday = Boolean(formState && formState.submittedToday);
   const submission = formState && formState.submission;
+
+  function resetFormFields() {
+    const id = nextTaskKeyRef.current;
+    nextTaskKeyRef.current += 1;
+    setMasukKuliah('Ya');
+    setAdaTugas('Tidak ada');
+    setCustomTasks([
+      { id, title: '', deadlineDate: getWibNowParts().wibDate, deadlineTime: '23:59' },
+    ]);
+  }
 
   function handleSelectAdaTugas(opt) {
     setAdaTugas(opt);
@@ -21,7 +34,7 @@ export function DailyFormScreen({ formState, onSubmitForm, onGoToHome }) {
 
     const todayWib = getWibNowParts().wibDate;
     setCustomTasks((prev) => {
-      const first = prev[0] || { id: 1, title: '', deadlineDate: todayWib };
+      const first = prev[0] || { id: 1, title: '', deadlineDate: todayWib, deadlineTime: '23:59' };
       let nextTitle = first.title;
       if (opt === 'Tugas teori' || opt === 'Laprak') {
         if (!first.title.trim() || first.title === 'Tugas teori' || first.title === 'Laprak') {
@@ -42,7 +55,7 @@ export function DailyFormScreen({ formState, onSubmitForm, onGoToHome }) {
     nextTaskKeyRef.current += 1;
     setCustomTasks((prev) => [
       ...prev,
-      { id, title: '', deadlineDate: getWibNowParts().wibDate },
+      { id, title: '', deadlineDate: getWibNowParts().wibDate, deadlineTime: '23:59' },
     ]);
   }
 
@@ -64,6 +77,7 @@ export function DailyFormScreen({ formState, onSubmitForm, onGoToHome }) {
       const cleaned = customTasks.map((t) => ({
         title: t.title.trim(),
         deadlineDate: t.deadlineDate,
+        deadlineTime: t.deadlineTime || '',
       }));
       if (cleaned.some((t) => !t.title)) {
         setFormError('Silakan tulis semua nama tugas Anda.');
@@ -81,8 +95,10 @@ export function DailyFormScreen({ formState, onSubmitForm, onGoToHome }) {
           adaTugas,
           customTugas: cleaned[0].title,
           deadlineDate: cleaned[0].deadlineDate,
+          deadlineTime: cleaned[0].deadlineTime,
           tasks: cleaned,
         });
+        resetFormFields();
       } catch (err) {
         setFormError(err.message);
       } finally {
@@ -99,6 +115,7 @@ export function DailyFormScreen({ formState, onSubmitForm, onGoToHome }) {
         customTugas: '',
         deadlineDate: '',
       });
+      resetFormFields();
     } catch (err) {
       setFormError(err.message);
     } finally {
@@ -115,10 +132,10 @@ export function DailyFormScreen({ formState, onSubmitForm, onGoToHome }) {
       <div className="form-screen-body">
         {submittedToday && submission ? (
           <div className="daily-done-card">
-            <div className="daily-done-badge">Sudah diisi hari ini</div>
+            <div className="daily-done-badge">Batas {submissionsToday}/{dailyLimit} hari ini tercapai</div>
             <h2 className="daily-done-title">+1 Makanan Kucing diterima!</h2>
             <p className="daily-done-desc">
-              Form harian hanya dapat diisi 1 kali per hari dan akan reset otomatis pukul 00.00 WIB.
+              Form harian dapat diisi maksimal {dailyLimit} kali per hari dan akan reset otomatis pukul 00.00 WIB.
             </p>
 
             <dl className="daily-summary-list">
@@ -130,7 +147,7 @@ export function DailyFormScreen({ formState, onSubmitForm, onGoToHome }) {
                 submission.tasks.map((t, idx) => (
                   <div key={`${t.title}-${idx}`} className="daily-summary-row">
                     <dt>Tugas {idx + 1}</dt>
-                    <dd>{t.title} ({t.deadlineDate})</dd>
+                    <dd>{t.title} ({t.deadlineDate}{t.deadlineTime ? ` ${t.deadlineTime}` : ''})</dd>
                   </div>
                 ))
               ) : (
@@ -146,7 +163,10 @@ export function DailyFormScreen({ formState, onSubmitForm, onGoToHome }) {
                   {submission.deadlineDate && (
                     <div className="daily-summary-row">
                       <dt>Deadline tugas</dt>
-                      <dd>{submission.deadlineDate}</dd>
+                      <dd>
+                        {submission.deadlineDate}
+                        {submission.tasks?.[0]?.deadlineTime ? ` · ${submission.tasks[0].deadlineTime} WIB` : ''}
+                      </dd>
                     </div>
                   )}
                 </>
@@ -159,6 +179,9 @@ export function DailyFormScreen({ formState, onSubmitForm, onGoToHome }) {
           </div>
         ) : (
           <form className="daily-form-card" onSubmit={handleSubmit} noValidate>
+            <div className="daily-quota-pill">
+              Pengisian hari ini: <strong>{submissionsToday}/{dailyLimit}</strong> (sisa {remainingToday}x)
+            </div>
             <fieldset className="question-group">
               <legend className="question-legend">1. Hari ini masuk kuliah?</legend>
               <div className="choice-grid choice-grid-2">
@@ -253,15 +276,24 @@ export function DailyFormScreen({ formState, onSubmitForm, onGoToHome }) {
 
                     <div className="form-field">
                       <label htmlFor={`custom-deadline-input-${item.id}`}>
-                        {idx === 0 ? 'Tanggal deadline tugas' : `Tanggal deadline tugas ${idx + 1}`}
+                        {idx === 0 ? 'Deadline tugas (Tanggal & Jam)' : `Deadline tugas ${idx + 1} (Tanggal & Jam)`}
                       </label>
-                      <input
-                        id={`custom-deadline-input-${item.id}`}
-                        type="date"
-                        value={item.deadlineDate}
-                        onChange={(e) => updateCustomTask(item.id, 'deadlineDate', e.target.value)}
-                        required
-                      />
+                      <div className="form-deadline-row">
+                        <input
+                          id={`custom-deadline-input-${item.id}`}
+                          type="date"
+                          value={item.deadlineDate}
+                          onChange={(e) => updateCustomTask(item.id, 'deadlineDate', e.target.value)}
+                          required
+                        />
+                        <input
+                          id={`custom-deadline-time-${item.id}`}
+                          type="time"
+                          aria-label={`Jam deadline tugas ${idx + 1}`}
+                          value={item.deadlineTime}
+                          onChange={(e) => updateCustomTask(item.id, 'deadlineTime', e.target.value)}
+                        />
+                      </div>
                     </div>
                   </div>
                 ))}

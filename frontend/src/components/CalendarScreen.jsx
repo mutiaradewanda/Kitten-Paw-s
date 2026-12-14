@@ -16,6 +16,7 @@ export function CalendarScreen({
   const [filterMode, setFilterMode] = useState('day'); // 'day' | 'month'
   const [newTitle, setNewTitle] = useState('');
   const [newDeadlineDate, setNewDeadlineDate] = useState('');
+  const [newDeadlineTime, setNewDeadlineTime] = useState('23:59');
   const [showQuickAdd, setShowQuickAdd] = useState(false);
   const [quickError, setQuickError] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -23,6 +24,7 @@ export function CalendarScreen({
   const [editingTaskId, setEditingTaskId] = useState(null);
   const [editTitle, setEditTitle] = useState('');
   const [editDeadlineDate, setEditDeadlineDate] = useState('');
+  const [editDeadlineTime, setEditDeadlineTime] = useState('');
   const [editError, setEditError] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
 
@@ -50,6 +52,7 @@ export function CalendarScreen({
   function openQuickAdd() {
     setNewTitle('');
     setNewDeadlineDate(selectedIso);
+    setNewDeadlineTime('23:59');
     setQuickError('');
     setShowQuickAdd(true);
   }
@@ -58,6 +61,7 @@ export function CalendarScreen({
     setEditingTaskId(task.id);
     setEditTitle(task.title);
     setEditDeadlineDate(task.deadlineDate);
+    setEditDeadlineTime(task.deadlineTime || '');
     setEditError('');
   }
 
@@ -65,6 +69,7 @@ export function CalendarScreen({
     setEditingTaskId(null);
     setEditTitle('');
     setEditDeadlineDate('');
+    setEditDeadlineTime('');
     setEditError('');
   }
 
@@ -82,7 +87,11 @@ export function CalendarScreen({
     setSavingEdit(true);
     setEditError('');
     try {
-      await onUpdateTask(taskId, { title, deadlineDate: editDeadlineDate });
+      await onUpdateTask(taskId, {
+        title,
+        deadlineDate: editDeadlineDate,
+        deadlineTime: editDeadlineTime,
+      });
       cancelEditingTask();
     } catch (err) {
       setEditError(err.message);
@@ -105,9 +114,14 @@ export function CalendarScreen({
     setSubmitting(true);
     setQuickError('');
     try {
-      await onCreateTask({ title, deadlineDate: newDeadlineDate });
+      await onCreateTask({
+        title,
+        deadlineDate: newDeadlineDate,
+        deadlineTime: newDeadlineTime,
+      });
       setNewTitle('');
       setNewDeadlineDate('');
+      setNewDeadlineTime('23:59');
       setShowQuickAdd(false);
     } catch (err) {
       setQuickError(err.message);
@@ -236,14 +250,23 @@ export function CalendarScreen({
                           />
                         </div>
                         <div className="form-field">
-                          <label htmlFor={`edit-task-deadline-${task.id}`}>Deadline tugas</label>
-                          <input
-                            id={`edit-task-deadline-${task.id}`}
-                            type="date"
-                            value={editDeadlineDate}
-                            onChange={(e) => setEditDeadlineDate(e.target.value)}
-                            required
-                          />
+                          <label htmlFor={`edit-task-deadline-${task.id}`}>Deadline tugas (Tanggal &amp; Jam)</label>
+                          <div className="form-deadline-row">
+                            <input
+                              id={`edit-task-deadline-${task.id}`}
+                              type="date"
+                              value={editDeadlineDate}
+                              onChange={(e) => setEditDeadlineDate(e.target.value)}
+                              required
+                            />
+                            <input
+                              id={`edit-task-time-${task.id}`}
+                              type="time"
+                              aria-label="Jam deadline tugas"
+                              value={editDeadlineTime}
+                              onChange={(e) => setEditDeadlineTime(e.target.value)}
+                            />
+                          </div>
                         </div>
                         {editError && <p className="form-error" role="alert">{editError}</p>}
                         <div className="modal-actions">
@@ -259,7 +282,10 @@ export function CalendarScreen({
                       <>
                         <div className="cal-task-info">
                           <span className="cal-task-title">{task.title}</span>
-                          <span className="cal-task-date">Deadline: {task.deadlineDate}</span>
+                          <span className="cal-task-date">
+                            Deadline: {task.deadlineDate}
+                            {task.deadlineTime ? ` · ${task.deadlineTime} WIB` : ''}
+                          </span>
                         </div>
                         <div className="cal-task-controls">
                           <label htmlFor={`status-select-${task.id}`} className="sr-only">
@@ -322,14 +348,23 @@ export function CalendarScreen({
                 />
               </div>
               <div className="form-field">
-                <label htmlFor="quick-task-deadline">Deadline tugas</label>
-                <input
-                  id="quick-task-deadline"
-                  type="date"
-                  value={newDeadlineDate}
-                  onChange={(e) => setNewDeadlineDate(e.target.value)}
-                  required
-                />
+                <label htmlFor="quick-task-deadline">Deadline tugas (Tanggal &amp; Jam)</label>
+                <div className="form-deadline-row">
+                  <input
+                    id="quick-task-deadline"
+                    type="date"
+                    value={newDeadlineDate}
+                    onChange={(e) => setNewDeadlineDate(e.target.value)}
+                    required
+                  />
+                  <input
+                    id="quick-task-time"
+                    type="time"
+                    aria-label="Jam deadline tugas"
+                    value={newDeadlineTime}
+                    onChange={(e) => setNewDeadlineTime(e.target.value)}
+                  />
+                </div>
               </div>
               {quickError && <p className="form-error" role="alert">{quickError}</p>}
               <div className="modal-actions">

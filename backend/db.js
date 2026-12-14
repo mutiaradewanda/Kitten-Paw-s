@@ -105,8 +105,7 @@ export function initDatabase(dbPath = process.env.MIAW_DB_PATH || DEFAULT_DB_PAT
       custom_tugas TEXT,
       deadline_date TEXT,
       tasks_json TEXT,
-      created_at TEXT NOT NULL DEFAULT (datetime('now')),
-      UNIQUE(user_id, wib_date)
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
     CREATE TABLE IF NOT EXISTS tasks (
@@ -114,6 +113,7 @@ export function initDatabase(dbPath = process.env.MIAW_DB_PATH || DEFAULT_DB_PAT
       user_id TEXT NOT NULL DEFAULT 'default',
       title TEXT NOT NULL,
       deadline_date TEXT NOT NULL,
+      deadline_time TEXT,
       status TEXT NOT NULL DEFAULT 'Belum' CHECK (status IN ('Belum', 'Proses', 'Selesai')),
       source TEXT NOT NULL DEFAULT 'manual',
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -127,6 +127,19 @@ export function initDatabase(dbPath = process.env.MIAW_DB_PATH || DEFAULT_DB_PAT
       wib_date TEXT NOT NULL,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
+
+    CREATE TABLE IF NOT EXISTS push_subscriptions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id TEXT NOT NULL,
+      endpoint TEXT UNIQUE NOT NULL,
+      subscription_json TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS sent_push_logs (
+      log_key TEXT PRIMARY KEY,
+      sent_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
   `);
 
   const dailyCols = db.prepare('PRAGMA table_info(daily_forms)').all();
@@ -134,7 +147,13 @@ export function initDatabase(dbPath = process.env.MIAW_DB_PATH || DEFAULT_DB_PAT
     db.exec('ALTER TABLE daily_forms ADD COLUMN tasks_json TEXT;');
   }
   const refreshedDailyCols = db.prepare('PRAGMA table_info(daily_forms)').all();
-  if (refreshedDailyCols.length > 0 && !refreshedDailyCols.some((col) => col.name === 'user_id')) {
+  const dailyTableSql = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='daily_forms'").get()?.sql || '';
+  const needsDailyRebuild =
+    (refreshedDailyCols.length > 0 && !refreshedDailyCols.some((col) => col.name === 'user_id')) ||
+    /\bUNIQUE\b/i.test(dailyTableSql);
+
+  if (needsDailyRebuild) {
+    const hasUserId = refreshedDailyCols.some((col) => col.name === 'user_id');
     db.exec(`
       ALTER TABLE daily_forms RENAME TO daily_forms_legacy;
       CREATE TABLE daily_forms (
@@ -146,11 +165,10 @@ export function initDatabase(dbPath = process.env.MIAW_DB_PATH || DEFAULT_DB_PAT
         custom_tugas TEXT,
         deadline_date TEXT,
         tasks_json TEXT,
-        created_at TEXT NOT NULL DEFAULT (datetime('now')),
-        UNIQUE(user_id, wib_date)
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
       );
       INSERT INTO daily_forms (id, user_id, wib_date, masuk_kuliah, ada_tugas, custom_tugas, deadline_date, tasks_json, created_at)
-      SELECT id, 'default', wib_date, masuk_kuliah, ada_tugas, custom_tugas, deadline_date, tasks_json, created_at
+      SELECT id, ${hasUserId ? 'user_id' : "'default'"}, wib_date, masuk_kuliah, ada_tugas, custom_tugas, deadline_date, tasks_json, created_at
       FROM daily_forms_legacy;
       DROP TABLE daily_forms_legacy;
     `);
@@ -159,6 +177,9 @@ export function initDatabase(dbPath = process.env.MIAW_DB_PATH || DEFAULT_DB_PAT
   const taskCols = db.prepare('PRAGMA table_info(tasks)').all();
   if (taskCols.length > 0 && !taskCols.some((col) => col.name === 'user_id')) {
     db.exec("ALTER TABLE tasks ADD COLUMN user_id TEXT NOT NULL DEFAULT 'default';");
+  }
+  if (taskCols.length > 0 && !taskCols.some((col) => col.name === 'deadline_time')) {
+    db.exec('ALTER TABLE tasks ADD COLUMN deadline_time TEXT;');
   }
   const noteCols = db.prepare('PRAGMA table_info(notes)').all();
   if (noteCols.length > 0 && !noteCols.some((col) => col.name === 'user_id')) {
@@ -209,19 +230,24 @@ export async function initPgDatabase(connectionString = process.env.DATABASE_URL
       custom_tugas TEXT,
       deadline_date TEXT,
       tasks_json TEXT,
-      created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP::TEXT),
-      UNIQUE(user_id, wib_date)
+      created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP::TEXT)
     );
+
+    ALTER TABLE daily_forms DROP CONSTRAINT IF EXISTS daily_forms_user_id_wib_date_key;
+    ALTER TABLE daily_forms DROP CONSTRAINT IF EXISTS daily_forms_wib_date_key;
 
     CREATE TABLE IF NOT EXISTS tasks (
       id SERIAL PRIMARY KEY,
       user_id TEXT NOT NULL DEFAULT 'default',
       title TEXT NOT NULL,
       deadline_date TEXT NOT NULL,
+      deadline_time TEXT,
       status TEXT NOT NULL DEFAULT 'Belum' CHECK (status IN ('Belum', 'Proses', 'Selesai')),
       source TEXT NOT NULL DEFAULT 'manual',
       created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP::TEXT)
     );
+
+    ALTER TABLE tasks ADD COLUMN IF NOT EXISTS deadline_time TEXT;
 
     CREATE TABLE IF NOT EXISTS notes (
       id SERIAL PRIMARY KEY,
@@ -230,6 +256,19 @@ export async function initPgDatabase(connectionString = process.env.DATABASE_URL
       content TEXT NOT NULL,
       wib_date TEXT NOT NULL,
       created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP::TEXT)
+    );
+
+    CREATE TABLE IF NOT EXISTS push_subscriptions (
+      id SERIAL PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      endpoint TEXT UNIQUE NOT NULL,
+      subscription_json TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP::TEXT)
+    );
+
+    CREATE TABLE IF NOT EXISTS sent_push_logs (
+      log_key TEXT PRIMARY KEY,
+      sent_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP::TEXT)
     );
   `);
 

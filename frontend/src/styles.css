@@ -557,6 +557,63 @@ button {
   background: var(--caramel-hover);
 }
 
+.notif-os-box {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.notif-os-enable-btn {
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: #fbf4ef;
+  border: 1.5px solid #dec1ae;
+  color: var(--ink-home-label);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.notif-os-enable-btn:hover {
+  background: #f4e4d9;
+}
+
+.notif-os-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.notif-os-status {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--done-green);
+}
+
+.notif-os-test-btn {
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: 6px;
+  background: #f2eee9;
+  color: var(--ink-primary);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.notif-os-test-btn:hover {
+  background: #e5ded7;
+}
+
+.notif-os-denied {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--deadline-red);
+  line-height: 1.35;
+}
+
 /* Home Room Stage */
 .home-room-stage {
   flex: 1 1 auto;
@@ -1202,6 +1259,17 @@ button {
   gap: 16px;
 }
 
+.daily-quota-pill {
+  align-self: flex-start;
+  padding: 5px 12px;
+  border-radius: 99px;
+  background: #fbf4ef;
+  border: 1px solid #ead5c7;
+  color: var(--ink-home-label);
+  font-size: 12px;
+  font-weight: 700;
+}
+
 .question-group {
   border: none;
   padding: 0;
@@ -1778,6 +1846,17 @@ button {
 
 .form-input-with-action input {
   flex: 1 1 auto;
+  min-width: 0;
+}
+
+.form-deadline-row {
+  display: grid;
+  grid-template-columns: 1fr 116px;
+  gap: 8px;
+}
+
+.form-deadline-row input {
+  width: 100%;
   min-width: 0;
 }
 

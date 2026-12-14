@@ -37,13 +37,15 @@ test('Miaw full-stack API integration suite', async (t) => {
     assert.equal(home.notifications.length, 0);
   });
 
-  await t.test('Daily form allows 1 submission per WIB day, grants +1 cat food, and creates calendar deadline task', async () => {
+  await t.test('Daily form allows up to 5 submissions per WIB day, blocks the 6th, grants +1 cat food each, and creates calendar deadline tasks', async () => {
     const wib = getWibParts();
 
     const getRes = await fetch(`${baseUrl}/api/daily-form`);
     assert.equal(getRes.status, 200);
     const initialForm = await getRes.json();
     assert.equal(initialForm.submittedToday, false);
+    assert.equal(initialForm.dailyLimit, 5);
+    assert.equal(initialForm.submissionsToday, 0);
 
     // Invalid Isi sendiri without custom text
     const badRes = await fetch(`${baseUrl}/api/daily-form`, {
@@ -58,7 +60,7 @@ test('Miaw full-stack API integration suite', async (t) => {
     });
     assert.equal(badRes.status, 400);
 
-    // Valid submission with custom task
+    // 1st valid submission with custom task
     const deadlineIso = `${wib.year}-${String(wib.month).padStart(2, '0')}-20`;
     const postRes = await fetch(`${baseUrl}/api/daily-form`, {
       method: 'POST',
@@ -73,12 +75,30 @@ test('Miaw full-stack API integration suite', async (t) => {
     assert.equal(postRes.status, 201);
     const created = await postRes.json();
     assert.equal(created.catState.foodStock, 2);
+    assert.equal(created.submissionsToday, 1);
+    assert.equal(created.remainingToday, 4);
     assert.equal(created.createdTask.title, 'Tugas Algoritma');
     assert.equal(created.createdTask.deadlineDate, deadlineIso);
     assert.equal(created.createdTask.status, 'Belum');
 
-    // Second submission on the same WIB day is blocked (409)
-    const dupRes = await fetch(`${baseUrl}/api/daily-form`, {
+    // Submissions 2..5 on the same WIB day succeed
+    for (let i = 2; i <= 5; i += 1) {
+      const extraRes = await fetch(`${baseUrl}/api/daily-form`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          masukKuliah: 'Libur',
+          adaTugas: 'Tidak ada',
+        }),
+      });
+      assert.equal(extraRes.status, 201);
+      const extraData = await extraRes.json();
+      assert.equal(extraData.submissionsToday, i);
+      assert.equal(extraData.catState.foodStock, 1 + i);
+    }
+
+    // 6th submission on the same WIB day is blocked (409)
+    const sixthRes = await fetch(`${baseUrl}/api/daily-form`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -86,7 +106,7 @@ test('Miaw full-stack API integration suite', async (t) => {
         adaTugas: 'Tidak ada',
       }),
     });
-    assert.equal(dupRes.status, 409);
+    assert.equal(sixthRes.status, 409);
   });
 
   await t.test('Cat feeding consumes 1 food stock and mute toggle persists', async () => {
@@ -100,11 +120,15 @@ test('Miaw full-stack API integration suite', async (t) => {
 
     const feed1 = await fetch(`${baseUrl}/api/cat/feed`, { method: 'POST' });
     assert.equal(feed1.status, 200);
-    assert.equal((await feed1.json()).catState.foodStock, 1);
+    const afterFeed1 = await feed1.json();
+    assert.equal(afterFeed1.catState.foodStock, 5);
 
-    const feed2 = await fetch(`${baseUrl}/api/cat/feed`, { method: 'POST' });
-    assert.equal(feed2.status, 200);
-    assert.equal((await feed2.json()).catState.foodStock, 0);
+    // Drain remaining 5 portions
+    for (let i = 4; i >= 0; i -= 1) {
+      const feedMore = await fetch(`${baseUrl}/api/cat/feed`, { method: 'POST' });
+      assert.equal(feedMore.status, 200);
+      assert.equal((await feedMore.json()).catState.foodStock, i);
+    }
 
     // Feeding when stock is 0 returns 400
     const feedEmpty = await fetch(`${baseUrl}/api/cat/feed`, { method: 'POST' });
@@ -255,9 +279,11 @@ test('Miaw full-stack API integration suite', async (t) => {
   await t.test('User-created tasks and notifications persist in SQLite across server restarts', async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'miaw-persist-'));
     const dbFile = path.join(tmpDir, 'miaw-test.db');
+    let s1 = null;
+    let s2 = null;
     try {
       // Session 1: fresh DB has no notifications, then user adds a task
-      const s1 = createAppServer({ dbPath: dbFile });
+      s1 = createAppServer({ dbPath: dbFile });
       await new Promise((resolve) => s1.listen(0, '127.0.0.1', resolve));
       const url1 = `http://127.0.0.1:${s1.address().port}`;
 
@@ -269,15 +295,17 @@ test('Miaw full-stack API integration suite', async (t) => {
       const createRes = await fetch(`${url1}/api/tasks`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title: 'Tugas Persistent', deadlineDate: dl }),
+        body: JSON.stringify({ title: 'Tugas Persistent', deadlineDate: dl, deadlineTime: '21:30' }),
       });
       assert.equal(createRes.status, 201);
 
+      s1.closeAllConnections?.();
       s1.db.close();
       await new Promise((resolve) => s1.close(resolve));
+      s1 = null;
 
       // Session 2: reopen same SQLite DB; user task and notification remain stored
-      const s2 = createAppServer({ dbPath: dbFile });
+      s2 = createAppServer({ dbPath: dbFile });
       await new Promise((resolve) => s2.listen(0, '127.0.0.1', resolve));
       const url2 = `http://127.0.0.1:${s2.address().port}`;
 
@@ -285,10 +313,14 @@ test('Miaw full-stack API integration suite', async (t) => {
       assert.equal(restoredHome.notifications.length, 1);
       assert.equal(restoredHome.notifications[0].title, 'Tugas Persistent');
       assert.equal(restoredHome.notifications[0].deadlineDate, dl);
-
-      s2.db.close();
-      await new Promise((resolve) => s2.close(resolve));
+      assert.equal(restoredHome.notifications[0].deadlineTime, '21:30');
     } finally {
+      s1?.closeAllConnections?.();
+      s2?.closeAllConnections?.();
+      try { s1?.db?.close(); } catch {}
+      try { s2?.db?.close(); } catch {}
+      if (s1) await new Promise((resolve) => s1.close(resolve));
+      if (s2) await new Promise((resolve) => s2.close(resolve));
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
@@ -337,5 +369,31 @@ test('Miaw full-stack API integration suite', async (t) => {
     const homeA = await (await fetch(`${baseUrl}/api/home`, { headers: phoneA })).json();
     assert.equal(homeA.notifications.length, 1);
     assert.equal(homeA.notifications[0].title, 'Tugas HP A');
+  });
+
+  await t.test('Push subscription endpoints store device subscription and cron endpoint runs cleanly', async () => {
+    const headers = { 'Content-Type': 'application/json', 'X-Device-Id': 'phone-push-9999' };
+
+    const keyRes = await fetch(`${baseUrl}/api/push/public-key`, { headers });
+    assert.equal(keyRes.status, 200);
+    const keyData = await keyRes.json();
+    assert.equal(typeof keyData.enabled, 'boolean');
+
+    const subRes = await fetch(`${baseUrl}/api/push/subscribe`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        subscription: {
+          endpoint: 'https://fcm.googleapis.com/fcm/send/example-endpoint-123',
+          keys: { p256dh: 'testkey', auth: 'testauth' },
+        },
+      }),
+    });
+    assert.equal(subRes.status, 201);
+
+    const cronRes = await fetch(`${baseUrl}/api/cron/reminders`);
+    assert.equal(cronRes.status, 200);
+    const cronData = await cronRes.json();
+    assert.equal(typeof cronData.configured, 'boolean');
   });
 });

@@ -5,6 +5,14 @@ import { InteractiveCat2D } from './InteractiveCat2D.jsx';
 import { PlayBall } from './PlayBall.jsx';
 import { WibWallClock } from './WibWallClock.jsx';
 import { SoundIconSvg } from './CatScenes.jsx';
+import { miawApi } from '../api.js';
+import {
+  checkAndSendReminders,
+  getNotificationPermission,
+  requestNotificationPermission,
+  showSystemNotification,
+  syncPushSubscription,
+} from '../notifications/reminderScheduler.js';
 
 const BALL_HOME_X = -104;
 const BALL_HOME_Z = 96;
@@ -32,6 +40,7 @@ export function HomeScreen({
   catState,
   catPhase,
   notifications,
+  formState = null,
   onToggleMute,
   onFeedCat,
   onStartEating,
@@ -55,6 +64,7 @@ export function HomeScreen({
   const [speechText, setSpeechText] = useState('');
   const [isPouring, setIsPouring] = useState(false);
   const [isNotifOpen, setIsNotifOpen] = useState(false);
+  const [notifPerm, setNotifPerm] = useState(getNotificationPermission);
 
   const [fetchPhase, setFetchPhase] = useState('idle'); // 'idle' | 'chasing' | 'carrying'
   const [ballState, setBallState] = useState({
@@ -614,7 +624,7 @@ export function HomeScreen({
                       >
                         <span className="notif-item-title">{n.title}</span>
                         <span className="notif-item-meta">
-                          Deadline: {n.deadlineDate} ({n.status})
+                          Deadline: {n.deadlineDate}{n.deadlineTime ? ` · ${n.deadlineTime} WIB` : ''} ({n.status})
                         </span>
                       </button>
                     </li>
@@ -631,6 +641,56 @@ export function HomeScreen({
               >
                 Buka Kalender Tugas
               </button>
+
+              {notifPerm !== 'unsupported' && (
+                <div className="notif-os-box">
+                  {notifPerm === 'granted' ? (
+                    <div className="notif-os-row">
+                      <span className="notif-os-status">Notif luar aktif (H-1 &amp; 21:00)</span>
+                      <button
+                        type="button"
+                        className="notif-os-test-btn"
+                        onClick={async () => {
+                          await syncPushSubscription();
+                          const pushRes = await miawApi.sendTestPush().catch(() => ({ sent: 0 }));
+                          if (!pushRes?.sent) {
+                            await showSystemNotification(
+                              'Notifikasi Miaw Aktif',
+                              'Pengingat H-1 deadline tugas & Form Harian jam 21:00 WIB siap berjalan!',
+                              'miaw-test'
+                            );
+                          }
+                        }}
+                      >
+                        Tes
+                      </button>
+                    </div>
+                  ) : notifPerm === 'denied' ? (
+                    <p className="notif-os-denied">
+                      Notif HP diblokir. Izinkan di pengaturan browser agar pengingat muncul.
+                    </p>
+                  ) : (
+                    <button
+                      type="button"
+                      className="notif-os-enable-btn"
+                      onClick={async () => {
+                        const result = await requestNotificationPermission();
+                        setNotifPerm(result);
+                        if (result === 'granted') {
+                          await showSystemNotification(
+                            'Notifikasi Miaw Diaktifkan',
+                            'Kamu akan diingatkan H-1 deadline tugas dan jam 21:00 WIB jika belum isi Form.',
+                            'miaw-enabled'
+                          );
+                          await checkAndSendReminders({ notifications, formState });
+                        }
+                      }}
+                    >
+                      Aktifkan Notif HP (H-1 &amp; 21:00)
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </div>

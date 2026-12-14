@@ -124,4 +124,10 @@ export const miawApi = {
     apiRequest(`/api/notes/${id}`, { method: 'PATCH', body: JSON.stringify(patch) }),
   deleteNote: (id) =>
     apiRequest(`/api/notes/${id}`, { method: 'DELETE' }),
+
+  getPushPublicKey: () => apiRequest('/api/push/public-key'),
+  subscribePush: (subscription) =>
+    apiRequest('/api/push/subscribe', { method: 'POST', body: JSON.stringify({ subscription }) }),
+  sendTestPush: () =>
+    apiRequest('/api/push/test', { method: 'POST' }),
 };

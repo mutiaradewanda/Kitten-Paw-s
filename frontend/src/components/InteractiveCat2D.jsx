@@ -8,6 +8,7 @@ const BEHAVIOR_LABELS = {
   sleep: 'sedang tidur',
   stretch: 'sedang meregangkan badan',
   run: 'sedang berlari mengejar bola',
+  lifted: 'sedang digendong',
   walk: 'sedang berjalan santai',
   idle: 'sedang santai',
 };
@@ -16,25 +17,40 @@ export function InteractiveCat2D({
   behavior,
   posX,
   posZ = 0,
+  liftY = 0,
+  carryTilt = 0,
+  isLifted = false,
   facing,
   speechText,
   carryingBall = false,
+  onPointerDown,
+  onPointerMove,
+  onPointerUp,
   onClickCat,
 }) {
   const flipScale = facing === 'left' ? -1 : 1;
   const depthScale = Math.max(0.75, Math.min(1.16, 1 + posZ * 0.0018));
   const stateLabel = BEHAVIOR_LABELS[behavior] || 'sedang santai';
+  const isAirborne = isLifted || liftY < -1;
+  const shadowScale = Math.max(0.45, 1 + liftY / 220);
+  const shadowOpacity = Math.max(0.14, 0.32 * shadowScale);
+  const localSwayDeg = facing === 'left' ? -carryTilt : carryTilt;
 
   return (
     <div
       className="cat-actor-track"
       style={{
         transform: `translate3d(${posX}px, ${posZ}px, 0) scale(${depthScale})`,
-        zIndex: Math.round(100 + posZ),
+        zIndex: isAirborne ? 180 : Math.round(100 + posZ),
       }}
     >
       {speechText && (
-        <div className="cat-speech-bubble" role="status" aria-live="polite">
+        <div
+          className="cat-speech-bubble"
+          style={isAirborne ? { bottom: `${108 - liftY}px` } : undefined}
+          role="status"
+          aria-live="polite"
+        >
           {speechText}
         </div>
       )}
@@ -51,11 +67,38 @@ export function InteractiveCat2D({
         </div>
       )}
 
+      {isAirborne && (
+        <span
+          className="cat-lift-shadow"
+          style={{
+            transform: `translateX(-50%) scale(${shadowScale})`,
+            opacity: shadowOpacity,
+          }}
+          aria-hidden="true"
+        />
+      )}
+
       <button
         type="button"
-        className={`cat-2d-btn cat-rig-state-${behavior}`}
-        onClick={onClickCat}
-        aria-label={`Kucing ${stateLabel}, sentuh untuk menyapa dan mendengar suara miaw`}
+        className={`cat-2d-btn cat-rig-state-${behavior} ${isLifted ? 'is-lifted' : ''}`}
+        style={
+          isAirborne
+            ? {
+                transform: `translate3d(0, ${liftY}px, 0) rotate(${carryTilt}deg)`,
+                '--carry-sway': `${localSwayDeg.toFixed(2)}deg`,
+              }
+            : undefined
+        }
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerUp}
+        onContextMenu={(e) => e.preventDefault()}
+        onClick={(e) => {
+          // Pointer taps are handled on pointerUp; keep keyboard Enter/Space working
+          if (e.detail === 0) onClickCat?.();
+        }}
+        aria-label={`Kucing ${stateLabel}, ketuk untuk menyapa atau tekan lama untuk menggendong`}
       >
         <div className="cat-flip-box" style={{ transform: `scaleX(${flipScale})` }}>
           <svg className="cat-svg" viewBox="0 0 160 116" fill="none" aria-hidden="true">

@@ -67,6 +67,11 @@ export function HomeScreen({
   const [notifPerm, setNotifPerm] = useState(getNotificationPermission);
 
   const [fetchPhase, setFetchPhase] = useState('idle'); // 'idle' | 'chasing' | 'carrying'
+  const [catLiftState, setCatLiftState] = useState({
+    liftY: 0,
+    tilt: 0,
+    lifted: false,
+  });
   const [ballState, setBallState] = useState({
     x: BALL_HOME_X,
     z: BALL_HOME_Z,
@@ -90,6 +95,24 @@ export function HomeScreen({
   behaviorRef.current = behavior;
 
   const fetchPhaseRef = useRef('idle');
+  const catLiftRef = useRef({
+    pointerDown: false,
+    pointerId: null,
+    active: false,
+    falling: false,
+    moved: false,
+    liftY: 0,
+    vLift: 0,
+    tilt: 0,
+    targetTilt: 0,
+    startX: 0,
+    startY: 0,
+    lastX: 0,
+    lastY: 0,
+    lastTime: 0,
+    holdTimer: null,
+    landResumeTimer: null,
+  });
   const ballRef = useRef({
     x: BALL_HOME_X,
     z: BALL_HOME_Z,
@@ -163,7 +186,12 @@ export function HomeScreen({
       if (prevPhase === 'eat' && catPhase === 'stretch') {
         showSpeech('kenyang sekali ~miaw', 3000);
       }
-    } else if (prevPhase && fetchPhaseRef.current === 'idle') {
+    } else if (
+      prevPhase &&
+      fetchPhaseRef.current === 'idle' &&
+      !catLiftRef.current.active &&
+      !catLiftRef.current.falling
+    ) {
       routineIndexRef.current = 0;
       setBehavior(prefersReducedMotion ? 'idle' : 'walk');
     }
@@ -182,6 +210,8 @@ export function HomeScreen({
     if (pourTimeoutRef.current) clearTimeout(pourTimeoutRef.current);
     if (speechTimeoutRef.current) clearTimeout(speechTimeoutRef.current);
     if (fetchResumeTimeoutRef.current) clearTimeout(fetchResumeTimeoutRef.current);
+    if (catLiftRef.current.holdTimer) clearTimeout(catLiftRef.current.holdTimer);
+    if (catLiftRef.current.landResumeTimer) clearTimeout(catLiftRef.current.landResumeTimer);
   }, []);
 
   // Unified 60fps loop: 2.5D ball physics (left/right + back/front) + cat fetch + natural 2D rug stroll
@@ -246,8 +276,44 @@ export function HomeScreen({
         }
       }
 
-      // 2. Cat 2D movement on rug/sofa/front floor: chase ball -> carry back -> stroll
-      if (fetchPhaseRef.current === 'chasing') {
+      // 2. Cat lift/carry sway & gravity drop, fetch chase/return, or autonomous 2D stroll
+      const lift = catLiftRef.current;
+      if (lift.active) {
+        lift.targetTilt *= Math.pow(0.06, dt);
+        lift.tilt += (lift.targetTilt - lift.tilt) * Math.min(1, 14 * dt);
+        setCatLiftState({ liftY: lift.liftY, tilt: lift.tilt, lifted: true });
+      } else if (lift.falling) {
+        lift.vLift += 980 * dt;
+        lift.liftY += lift.vLift * dt;
+        lift.tilt += (0 - lift.tilt) * Math.min(1, 12 * dt);
+
+        if (lift.liftY >= 0) {
+          lift.liftY = 0;
+          lift.vLift = 0;
+          lift.tilt = 0;
+          lift.targetTilt = 0;
+          lift.falling = false;
+          setCatLiftState({ liftY: 0, tilt: 0, lifted: false });
+
+          behaviorRef.current = 'idle';
+          setBehavior('idle');
+          showSpeech('hup! mendarat ~miaw', 1800);
+
+          if (lift.landResumeTimer) clearTimeout(lift.landResumeTimer);
+          lift.landResumeTimer = setTimeout(() => {
+            if (
+              !catLiftRef.current.active &&
+              !catLiftRef.current.falling &&
+              fetchPhaseRef.current === 'idle' &&
+              behaviorRef.current === 'idle'
+            ) {
+              setBehavior(prefersReducedMotion ? 'idle' : 'walk');
+            }
+          }, 1800);
+        } else {
+          setCatLiftState({ liftY: lift.liftY, tilt: lift.tilt, lifted: false });
+        }
+      } else if (fetchPhaseRef.current === 'chasing') {
         const dirX = b.x >= posXRef.current ? 1 : -1;
         setFacing(dirX > 0 ? 'right' : 'left');
         const mouthTargetX = Math.max(minX + 24, Math.min(maxX - 24, b.x - dirX * 36));
@@ -314,7 +380,13 @@ export function HomeScreen({
             }
           }, 2600);
         }
-      } else if (!prefersReducedMotion && behaviorRef.current === 'walk' && !isPouring) {
+      } else if (
+        !prefersReducedMotion &&
+        behaviorRef.current === 'walk' &&
+        !isPouring &&
+        !lift.active &&
+        !lift.falling
+      ) {
         const tgt = walkTargetRef.current;
         const dx = tgt.x - posXRef.current;
         const dz = tgt.z - posZRef.current;
@@ -347,13 +419,21 @@ export function HomeScreen({
 
   // Autonomous organic behavior scheduler when cat is awake & not playing fetch
   useEffect(() => {
-    if (prefersReducedMotion || catPhase || fetchPhase !== 'idle') return undefined;
+    if (prefersReducedMotion || catPhase || fetchPhase !== 'idle' || catLiftState.lifted) {
+      return undefined;
+    }
     let timerId = null;
 
     function scheduleNext() {
       const currentStep = AUTO_ROUTINE[routineIndexRef.current % AUTO_ROUTINE.length];
       timerId = setTimeout(() => {
-        if (!catPhase && !isPouring && fetchPhaseRef.current === 'idle') {
+        if (
+          !catPhase &&
+          !isPouring &&
+          fetchPhaseRef.current === 'idle' &&
+          !catLiftRef.current.active &&
+          !catLiftRef.current.falling
+        ) {
           routineIndexRef.current += 1;
           const nextStep = AUTO_ROUTINE[routineIndexRef.current % AUTO_ROUTINE.length];
           if (nextStep.behavior === 'nap') {
@@ -371,7 +451,7 @@ export function HomeScreen({
     return () => {
       if (timerId) clearTimeout(timerId);
     };
-  }, [prefersReducedMotion, isPouring, catPhase, fetchPhase, onStartNap]);
+  }, [prefersReducedMotion, isPouring, catPhase, fetchPhase, catLiftState.lifted, onStartNap]);
 
   // Close notification popover on Escape
   useEffect(() => {
@@ -511,6 +591,151 @@ export function HomeScreen({
       setBehavior('stretch');
     } else if (behavior === 'walk') {
       setBehavior('idle');
+    }
+  }
+
+  function handleCatPointerDown(e) {
+    if (e.button !== undefined && e.button !== 0) return;
+    if (isPouring || catPhase === 'eat' || behaviorRef.current === 'eat') return;
+
+    const lift = catLiftRef.current;
+    if (lift.holdTimer) clearTimeout(lift.holdTimer);
+    if (lift.landResumeTimer) clearTimeout(lift.landResumeTimer);
+
+    lift.pointerDown = true;
+    lift.pointerId = e.pointerId;
+    lift.active = false;
+    lift.falling = false;
+    lift.moved = false;
+    lift.startX = e.clientX;
+    lift.startY = e.clientY;
+    lift.lastX = e.clientX;
+    lift.lastY = e.clientY;
+    lift.lastTime = performance.now();
+
+    try {
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+    } catch {
+      // Ignore if pointer capture is unavailable
+    }
+
+    lift.holdTimer = setTimeout(() => {
+      if (!lift.pointerDown || lift.moved) return;
+
+      if (fetchResumeTimeoutRef.current) clearTimeout(fetchResumeTimeoutRef.current);
+      if (fetchPhaseRef.current !== 'idle') {
+        fetchPhaseRef.current = 'idle';
+        setFetchPhase('idle');
+        const { homeX, homeZ } = getBallBounds();
+        ballRef.current = {
+          x: homeX,
+          z: homeZ,
+          airH: 0,
+          vx: 0,
+          vz: 0,
+          vAir: 0,
+          rot: 0,
+          dragging: false,
+        };
+        setBallState({ x: homeX, z: homeZ, airH: 0, rot: 0, dragging: false });
+      }
+
+      if (
+        catPhase === 'sleep' ||
+        catPhase === 'stretch' ||
+        behaviorRef.current === 'sleep' ||
+        behaviorRef.current === 'stretch'
+      ) {
+        onInterruptForPlay?.();
+      }
+
+      lift.active = true;
+      lift.falling = false;
+      lift.liftY = -44;
+      lift.vLift = 0;
+      lift.tilt = 0;
+      lift.targetTilt = 0;
+      lift.lastTime = performance.now();
+
+      behaviorRef.current = 'lifted';
+      setBehavior('lifted');
+      setCatLiftState({ liftY: -44, tilt: 0, lifted: true });
+      playMeowSound(catState.isMuted);
+      showSpeech('miaw! aku diangkat ~', 2200);
+    }, 280);
+  }
+
+  function handleCatPointerMove(e) {
+    const lift = catLiftRef.current;
+    if (!lift.pointerDown || (lift.pointerId != null && e.pointerId !== lift.pointerId)) {
+      return;
+    }
+
+    if (!lift.active) {
+      const distFromStart = Math.hypot(e.clientX - lift.startX, e.clientY - lift.startY);
+      if (distFromStart > 8) {
+        lift.moved = true;
+        if (lift.holdTimer) {
+          clearTimeout(lift.holdTimer);
+          lift.holdTimer = null;
+        }
+      }
+      return;
+    }
+
+    const now = performance.now();
+    const dt = Math.max(0.008, (now - lift.lastTime) / 1000);
+    const dx = e.clientX - lift.lastX;
+    const dy = e.clientY - lift.lastY;
+    const { minX, maxX } = getBallBounds();
+
+    posXRef.current = Math.max(minX + 18, Math.min(maxX - 18, posXRef.current + dx));
+    setPosX(posXRef.current);
+
+    lift.liftY = Math.max(-155, Math.min(-24, lift.liftY + dy));
+
+    const vx = dx / dt;
+    lift.targetTilt = Math.max(-24, Math.min(24, vx * 0.055 + dx * 0.4));
+    if (vx > 45 || dx > 3) {
+      setFacing('right');
+    } else if (vx < -45 || dx < -3) {
+      setFacing('left');
+    }
+
+    lift.lastX = e.clientX;
+    lift.lastY = e.clientY;
+    lift.lastTime = now;
+    setCatLiftState({ liftY: lift.liftY, tilt: lift.tilt, lifted: true });
+  }
+
+  function handleCatPointerUp(e) {
+    const lift = catLiftRef.current;
+    if (!lift.pointerDown) return;
+
+    lift.pointerDown = false;
+    lift.pointerId = null;
+    if (lift.holdTimer) {
+      clearTimeout(lift.holdTimer);
+      lift.holdTimer = null;
+    }
+
+    try {
+      e.currentTarget.releasePointerCapture?.(e.pointerId);
+    } catch {
+      // Ignore if pointer capture already released
+    }
+
+    if (lift.active) {
+      lift.active = false;
+      lift.falling = true;
+      lift.vLift = 0;
+      lift.targetTilt = 0;
+      setCatLiftState((prev) => ({ ...prev, lifted: false }));
+      return;
+    }
+
+    if (!lift.moved) {
+      handleCatClick();
     }
   }
 
@@ -772,9 +997,15 @@ export function HomeScreen({
               behavior={behavior}
               posX={posX}
               posZ={posZ}
+              liftY={catLiftState.liftY}
+              carryTilt={catLiftState.tilt}
+              isLifted={catLiftState.lifted}
               facing={facing}
               speechText={speechText}
               carryingBall={fetchPhase === 'carrying'}
+              onPointerDown={handleCatPointerDown}
+              onPointerMove={handleCatPointerMove}
+              onPointerUp={handleCatPointerUp}
               onClickCat={handleCatClick}
             />
             <FoodBowl

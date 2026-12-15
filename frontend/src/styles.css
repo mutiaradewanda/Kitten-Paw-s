@@ -699,6 +699,26 @@ button {
   align-items: center;
   justify-content: center;
   border-radius: 20px;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+  transform-origin: center 45%;
+}
+
+.cat-2d-btn.is-lifted {
+  cursor: grabbing;
+}
+
+.cat-lift-shadow {
+  position: absolute;
+  bottom: 10px;
+  left: 50%;
+  width: 92px;
+  height: 13px;
+  border-radius: 50%;
+  background: rgba(58, 40, 32, 0.36);
+  pointer-events: none;
 }
 
 .cat-flip-box {
@@ -973,6 +993,36 @@ button {
 
 .cat-rig-state-eat .rig-eyes-closed {
   opacity: 1;
+}
+
+/* LIFTED: paws & tail dangle and sway interactively left/right when carried */
+.cat-rig-state-lifted .rig-shadow {
+  opacity: 0;
+}
+
+.cat-rig-state-lifted .rig-body-pose {
+  transform-origin: 80px 58px;
+  transform: translateY(-2px);
+}
+
+.cat-rig-state-lifted .rig-head-pose {
+  transform-origin: 118px 41px;
+  transform: rotate(calc(var(--carry-sway, 0deg) * 0.45));
+  transition: transform 90ms linear;
+}
+
+.cat-rig-state-lifted .rig-leg-back-far,
+.cat-rig-state-lifted .rig-leg-front-far,
+.cat-rig-state-lifted .rig-leg-back-near,
+.cat-rig-state-lifted .rig-leg-front-near {
+  transform-origin: 80px 68px;
+  transform: translateY(5px) rotate(calc(var(--carry-sway, 0deg) * -1.35));
+  transition: transform 90ms linear;
+}
+
+.cat-rig-state-lifted .rig-tail-pivot {
+  transform: translate(-2px, 4px) rotate(calc(-18deg + var(--carry-sway, 0deg) * -1.6));
+  transition: transform 90ms linear;
 }
 
 .cat-speech-bubble {

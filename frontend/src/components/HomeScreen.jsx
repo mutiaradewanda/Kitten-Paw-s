@@ -880,8 +880,8 @@ export function HomeScreen({
                           const pushRes = await miawApi.sendTestPush().catch(() => ({ sent: 0 }));
                           if (!pushRes?.sent) {
                             await showSystemNotification(
-                              'Notifikasi Miaw Aktif',
-                              'Pengingat H-1 deadline tugas & Form Harian jam 21:00 WIB siap berjalan!',
+                              'Miaw! Beri makan aku dong, laper nih ~',
+                              'Notif HP aktif! Aku bakal ingetin H-1 deadline tugas & Form Harian jam 21:00 WIB.',
                               'miaw-test'
                             );
                           }
@@ -903,8 +903,8 @@ export function HomeScreen({
                         setNotifPerm(result);
                         if (result === 'granted') {
                           await showSystemNotification(
-                            'Notifikasi Miaw Diaktifkan',
-                            'Kamu akan diingatkan H-1 deadline tugas dan jam 21:00 WIB jika belum isi Form.',
+                            'Miaw! Aku siap nemenin kamu ~',
+                            'Jangan lupa istirahat ya! Aku bakal ingetin H-1 deadline & Form Harian jam 21:00 WIB.',
                             'miaw-enabled'
                           );
                           await checkAndSendReminders({ notifications, formState });

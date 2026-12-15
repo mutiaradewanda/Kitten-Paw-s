@@ -8,8 +8,8 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('push', (event) => {
   let payload = {
-    title: 'Pengingat Miaw',
-    body: 'Cek tugas dan Form Harianmu hari ini!',
+    title: 'Miaw! Jangan lupa istirahat ~',
+    body: 'Cek tugas dan beri aku makan lewat Form Harian ya!',
     tag: 'miaw-push',
     url: '/',
   };
@@ -30,7 +30,7 @@ self.addEventListener('push', (event) => {
     self.registration.showNotification(payload.title, {
       body: payload.body,
       icon: '/icon.svg',
-      badge: '/icon.svg',
+      badge: '/paw-badge.png',
       tag: payload.tag,
       data: { url: payload.url || '/' },
     })

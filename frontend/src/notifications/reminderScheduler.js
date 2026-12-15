@@ -104,7 +104,7 @@ export async function showSystemNotification(title, body, tag) {
   const options = {
     body,
     icon: '/icon.svg',
-    badge: '/icon.svg',
+    badge: '/paw-badge.png',
     tag,
     renotify: false,
   };
@@ -148,8 +148,8 @@ export async function checkAndSendReminders({ notifications = [], formState = nu
 
     const timeText = task.deadlineTime ? ` pukul ${task.deadlineTime} WIB` : '';
     const shown = await showSystemNotification(
-      `Besok Deadline: ${task.title}`,
-      `Tugas ini jatuh tempo besok (${task.deadlineDate}${timeText}). Yuk selesaikan!`,
+      `Miaw! Besok deadline "${task.title}"~`,
+      `Jangan lupa ya, tugas ini jatuh tempo besok (${task.deadlineDate}${timeText}). Semangat selesaikan!`,
       key
     );
     if (shown) {
@@ -165,8 +165,8 @@ export async function checkAndSendReminders({ notifications = [], formState = nu
       const formKey = `form21:${wib.wibDate}`;
       if (!sentMap[formKey]) {
         const shown = await showSystemNotification(
-          'Pengingat Form Harian Miaw',
-          'Kamu belum mengisi Form Harian hari ini. Yuk isi sebelum 00.00 WIB untuk +1 Makanan Kucing!',
+          'Miaw, bagaimana hari ini? Beri makan aku dong~',
+          'Kamu belum isi Form Harian hari ini nih. Yuk isi sebelum 00:00 WIB biar aku dapat +1 makanan!',
           formKey
         );
         if (shown) {

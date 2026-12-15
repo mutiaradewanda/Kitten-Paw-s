@@ -624,8 +624,8 @@ export async function handleApiRequest(req, res, db) {
 
     if (req.method === 'POST' && pathname === '/api/push/test') {
       const result = await sendPushToUserSubscriptions(db, userId, {
-        title: 'Tes Notifikasi Miaw',
-        body: 'Notifikasi HP aktif! Pengingat H-1 deadline & Form Harian jam 21:00 WIB siap masuk ke bar notifikasi.',
+        title: 'Miaw! Beri makan aku dong, laper nih ~',
+        body: 'Notif HP aktif! Aku bakal ingetin H-1 deadline tugas & Form Harian jam 21:00 WIB.',
         tag: 'miaw-push-test',
         url: '/',
       });

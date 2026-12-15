@@ -78,8 +78,8 @@ export async function runScheduledPushReminders(db, nowDate = new Date()) {
 
       const timeText = task.deadline_time ? ` pukul ${task.deadline_time} WIB` : '';
       const res = await sendPushToUserSubscriptions(db, userId, {
-        title: `Besok Deadline: ${task.title}`,
-        body: `Tugas ini jatuh tempo besok (${task.deadline_date}${timeText}). Yuk selesaikan!`,
+        title: `Miaw! Besok deadline "${task.title}"~`,
+        body: `Jangan lupa ya, tugas ini jatuh tempo besok (${task.deadline_date}${timeText}). Semangat selesaikan!`,
         tag: logKey,
         url: '/',
       });
@@ -100,8 +100,8 @@ export async function runScheduledPushReminders(db, nowDate = new Date()) {
         );
         if (Number(countRow?.count || 0) === 0) {
           const res = await sendPushToUserSubscriptions(db, userId, {
-            title: 'Pengingat Form Harian Miaw',
-            body: 'Kamu belum mengisi Form Harian hari ini. Yuk isi sebelum 00.00 WIB untuk +1 Makanan Kucing!',
+            title: 'Miaw, bagaimana hari ini? Beri makan aku dong~',
+            body: 'Kamu belum isi Form Harian hari ini nih. Yuk isi sebelum 00:00 WIB biar aku dapat +1 makanan!',
             tag: formLogKey,
             url: '/',
           });

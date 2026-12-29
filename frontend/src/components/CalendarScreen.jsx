@@ -219,9 +219,8 @@ export function CalendarScreen({
           {visibleTasks.length === 0 ? (
             <div className="state-box state-box-compact">
               <p className="state-title">
-                {filterMode === 'day' ? 'Tidak ada tugas pada tanggal ini' : 'Tidak ada tugas pada bulan ini'}
+                {filterMode === 'day' ? 'gaada tugas yaaa ~miaw' : 'Tidak ada tugas pada bulan ini'}
               </p>
-              <p className="state-desc">Tambahkan tugas baru di bawah atau melalui Form Harian.</p>
             </div>
           ) : (
             <ul className="cal-status-list">

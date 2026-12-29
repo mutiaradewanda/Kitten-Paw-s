@@ -2269,7 +2269,13 @@ button {
 }
 
 .tasks-history-card {
-  background: #faf6f3;
+  background: #fff9f5;
+  border-color: #eedfd5;
+}
+
+.tasks-history-card .tasks-card-item {
+  background: #ffffff;
+  border-color: #eee4dd;
 }
 
 .tasks-section-head {
@@ -2297,12 +2303,18 @@ button {
 }
 
 .tasks-count-pill.is-done {
-  background: rgba(45, 138, 86, 0.14);
-  color: var(--done-green);
+  background: #fde8dd;
+  color: var(--caramel-text);
 }
 
 .tasks-card-item {
   display: block;
+}
+
+.tasks-card-item .status-select.status-selesai {
+  border-color: #c7a994;
+  color: #6b4938;
+  background: #fdf8f4;
 }
 
 .tasks-card-top {
@@ -2371,12 +2383,12 @@ button {
 }
 
 .task-source-badge {
-  padding: 2px 7px;
+  padding: 2px 8px;
   border-radius: 999px;
   font-size: 10px;
   font-weight: 800;
-  background: #efe7e1;
-  color: var(--ink-secondary);
+  background: #f5ebe4;
+  color: #7a5540;
 }
 
 .tasks-field-gap {

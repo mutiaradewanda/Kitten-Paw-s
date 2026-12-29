@@ -124,63 +124,55 @@ export function TasksScreen({
       return (
         <li key={task.id} className={`cal-status-item tasks-card-item ${statusClass} is-editing`}>
           <form className="cal-task-edit-form" onSubmit={(e) => handleEditSubmit(e, task.id)}>
-            <label className="field-label" htmlFor={`task-edit-title-${task.id}`}>Nama tugas</label>
-            <input
-              id={`task-edit-title-${task.id}`}
-              type="text"
-              className="text-input"
-              maxLength={80}
-              value={editTitle}
-              onChange={(e) => setEditTitle(e.target.value)}
-            />
+            <div className="form-field">
+              <label htmlFor={`task-edit-title-${task.id}`}>Nama tugas</label>
+              <input
+                id={`task-edit-title-${task.id}`}
+                type="text"
+                maxLength={80}
+                value={editTitle}
+                onChange={(e) => setEditTitle(e.target.value)}
+              />
+            </div>
 
-            <label className="field-label tasks-field-gap" htmlFor={`task-edit-desc-${task.id}`}>
-              Deskripsi tugas
-            </label>
-            <textarea
-              id={`task-edit-desc-${task.id}`}
-              className="textarea-input tasks-desc-input"
-              rows={2}
-              maxLength={500}
-              placeholder="Tambahkan catatan atau detail pengerjaan..."
-              value={editDesc}
-              onChange={(e) => setEditDesc(e.target.value)}
-            />
+            <div className="form-field">
+              <label htmlFor={`task-edit-desc-${task.id}`}>Deskripsi tugas</label>
+              <textarea
+                id={`task-edit-desc-${task.id}`}
+                rows={2}
+                maxLength={500}
+                placeholder="Tambahkan catatan atau detail pengerjaan..."
+                value={editDesc}
+                onChange={(e) => setEditDesc(e.target.value)}
+              />
+            </div>
 
-            <div className="cal-deadline-row">
-              <div>
-                <label className="field-label tasks-field-gap" htmlFor={`task-edit-date-${task.id}`}>
-                  Tanggal deadline
-                </label>
+            <div className="form-field">
+              <label htmlFor={`task-edit-date-${task.id}`}>Deadline tugas (Tanggal &amp; Jam)</label>
+              <div className="form-deadline-row">
                 <input
                   id={`task-edit-date-${task.id}`}
                   type="date"
-                  className="text-input date-input"
                   value={editDate}
                   onChange={(e) => setEditDate(e.target.value)}
                 />
-              </div>
-              <div>
-                <label className="field-label tasks-field-gap" htmlFor={`task-edit-time-${task.id}`}>
-                  Jam deadline
-                </label>
                 <input
                   id={`task-edit-time-${task.id}`}
                   type="time"
-                  className="text-input date-input"
+                  aria-label="Jam deadline tugas"
                   value={editTime}
                   onChange={(e) => setEditTime(e.target.value)}
                 />
               </div>
             </div>
 
-            {editError && <p className="inline-error">{editError}</p>}
+            {editError && <p className="form-error" role="alert">{editError}</p>}
 
-            <div className="quick-add-actions">
+            <div className="modal-actions">
               <button type="button" className="secondary-text-btn" onClick={cancelEditing}>
                 Batal
               </button>
-              <button type="submit" className="primary-btn tasks-compact-btn" disabled={savingEdit}>
+              <button type="submit" className="primary-btn" disabled={savingEdit}>
                 {savingEdit ? 'Menyimpan...' : 'Simpan'}
               </button>
             </div>
@@ -258,10 +250,10 @@ export function TasksScreen({
   }
 
   return (
-    <section className="screen screen-light screen-tasks" aria-label="Daftar Tugas">
+    <section className="screen screen-light is-active screen-tasks" aria-label="Daftar Tugas">
       <header className="notes-header">
-        <span aria-hidden="true" />
-        <h1 className="screen-title">Tugas</h1>
+        <span className="header-spacer" aria-hidden="true" />
+        <h1 className="screen-title screen-title-dark">Tugas</h1>
         <button
           type="button"
           className="plus-fab-btn"
@@ -286,67 +278,59 @@ export function TasksScreen({
 
       <div className="tasks-body">
         {showAddForm && (
-          <form className="note-composer-card tasks-add-card" onSubmit={handleCreateSubmit}>
+          <form className="note-composer-card tasks-add-card" onSubmit={handleCreateSubmit} noValidate>
             <h2 className="tasks-card-heading">Tambah Tugas Baru</h2>
 
-            <label className="field-label" htmlFor="new-task-title">Nama tugas</label>
-            <input
-              id="new-task-title"
-              type="text"
-              className="text-input"
-              maxLength={80}
-              placeholder="Contoh: Kerjakan Laporan Praktikum"
-              value={newTitle}
-              onChange={(e) => setNewTitle(e.target.value)}
-            />
+            <div className="form-field">
+              <label htmlFor="new-task-title">Nama tugas</label>
+              <input
+                id="new-task-title"
+                type="text"
+                maxLength={80}
+                placeholder="Contoh: Kerjakan Laporan Praktikum"
+                value={newTitle}
+                onChange={(e) => setNewTitle(e.target.value)}
+              />
+            </div>
 
-            <label className="field-label tasks-field-gap" htmlFor="new-task-desc">
-              Deskripsi tugas
-            </label>
-            <textarea
-              id="new-task-desc"
-              className="textarea-input tasks-desc-input"
-              rows={2}
-              maxLength={500}
-              placeholder="Tulis detail atau langkah pengerjaan tugas..."
-              value={newDesc}
-              onChange={(e) => setNewDesc(e.target.value)}
-            />
+            <div className="form-field">
+              <label htmlFor="new-task-desc">Deskripsi tugas</label>
+              <textarea
+                id="new-task-desc"
+                rows={3}
+                maxLength={500}
+                placeholder="Tulis detail atau langkah pengerjaan tugas..."
+                value={newDesc}
+                onChange={(e) => setNewDesc(e.target.value)}
+              />
+            </div>
 
-            <div className="cal-deadline-row">
-              <div>
-                <label className="field-label tasks-field-gap" htmlFor="new-task-date">
-                  Tanggal deadline
-                </label>
+            <div className="form-field">
+              <label htmlFor="new-task-date">Deadline tugas (Tanggal &amp; Jam)</label>
+              <div className="form-deadline-row">
                 <input
                   id="new-task-date"
                   type="date"
-                  className="text-input date-input"
                   value={newDeadlineDate}
                   onChange={(e) => setNewDeadlineDate(e.target.value)}
                 />
-              </div>
-              <div>
-                <label className="field-label tasks-field-gap" htmlFor="new-task-time">
-                  Jam deadline
-                </label>
                 <input
                   id="new-task-time"
                   type="time"
-                  className="text-input date-input"
+                  aria-label="Jam deadline tugas"
                   value={newDeadlineTime}
                   onChange={(e) => setNewDeadlineTime(e.target.value)}
                 />
               </div>
             </div>
 
-            {addError && <p className="inline-error">{addError}</p>}
+            {addError && <p className="form-error" role="alert">{addError}</p>}
 
-            <div className="quick-add-actions">
+            <div className="modal-actions">
               <button type="button" className="secondary-text-btn" onClick={() => setShowAddForm(false)}>
                 Batal
               </button>
-              <button type="submit" className="primary-btn tasks-compact-btn" disabled={submitting}>
+              <button type="submit" className="primary-btn" disabled={submitting}>
                 {submitting ? 'Menyimpan...' : 'Simpan'}
               </button>
             </div>

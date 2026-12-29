@@ -62,6 +62,7 @@ function formatTask(row) {
   return {
     id: row.id,
     title: row.title,
+    description: row.description || '',
     deadlineDate: row.deadline_date,
     deadlineTime: row.deadline_time || null,
     status: row.status,
@@ -429,6 +430,7 @@ export async function handleApiRequest(req, res, db) {
       if (req.method === 'POST') {
         const body = await readJsonBody(req);
         const title = typeof body.title === 'string' ? body.title.trim() : '';
+        const description = typeof body.description === 'string' ? body.description.trim().slice(0, 500) : '';
         const deadlineDate = typeof body.deadlineDate === 'string' ? body.deadlineDate.trim() : '';
         const deadlineTime = typeof body.deadlineTime === 'string' ? body.deadlineTime.trim() : '';
         const status = body.status || 'Belum';
@@ -451,8 +453,8 @@ export async function handleApiRequest(req, res, db) {
         }
 
         const info = await db.run(
-          'INSERT INTO tasks (user_id, title, deadline_date, deadline_time, status, source) VALUES (?, ?, ?, ?, ?, ?)',
-          [userId, title, deadlineDate, deadlineTime || null, status, 'manual']
+          'INSERT INTO tasks (user_id, title, description, deadline_date, deadline_time, status, source) VALUES (?, ?, ?, ?, ?, ?, ?)',
+          [userId, title, description || null, deadlineDate, deadlineTime || null, status, 'manual']
         );
 
         const created = await db.get('SELECT * FROM tasks WHERE id = ?', [info.lastInsertRowid]);
@@ -481,6 +483,9 @@ export async function handleApiRequest(req, res, db) {
         const title = typeof body.title === 'string' && body.title.trim()
           ? body.title.trim().slice(0, 80)
           : existing.title;
+        const description = body.description !== undefined
+          ? (typeof body.description === 'string' ? body.description.trim().slice(0, 500) || null : null)
+          : existing.description;
         const deadlineDate = body.deadlineDate !== undefined ? body.deadlineDate : existing.deadline_date;
         if (!isValidIsoDate(deadlineDate)) {
           sendJson(res, 400, { error: 'Tanggal deadline tidak valid.' });
@@ -497,8 +502,8 @@ export async function handleApiRequest(req, res, db) {
         }
 
         await db.run(
-          'UPDATE tasks SET status = ?, title = ?, deadline_date = ?, deadline_time = ? WHERE id = ? AND user_id = ?',
-          [status, title, deadlineDate, deadlineTime, taskId, userId]
+          'UPDATE tasks SET status = ?, title = ?, description = ?, deadline_date = ?, deadline_time = ? WHERE id = ? AND user_id = ?',
+          [status, title, description, deadlineDate, deadlineTime, taskId, userId]
         );
         const updated = await db.get('SELECT * FROM tasks WHERE id = ? AND user_id = ?', [taskId, userId]);
         sendJson(res, 200, { task: formatTask(updated) });

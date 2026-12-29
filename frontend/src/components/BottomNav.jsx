@@ -21,8 +21,8 @@ function CatPawBackdrop({ animateKey }) {
 }
 
 /**
- * 4 bottom navigation tabs with animated cat paw button indicator.
- * 1: Form Harian | 2: Calendar | 3: Home (2D Cat) | 4: Notes (+)
+ * 5 bottom navigation tabs with animated cat paw button indicator.
+ * 1: Form | 2: Calendar | 3: Home (center) | 4: Catatan | 5: Tugas
  */
 export function BottomNav({ activeTab, onSelectTab }) {
   const [pulseCount, setPulseCount] = useState(0);
@@ -73,6 +73,20 @@ export function BottomNav({ activeTab, onSelectTab }) {
           <path d="M14.5 4v4.5H19" />
           <path d="M12 11.5v5" />
           <path d="M9.5 14h5" />
+        </svg>
+      ),
+    },
+    {
+      id: 'tasks',
+      label: 'Tugas',
+      icon: (
+        <svg className="nav-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M9 6h11" />
+          <path d="M9 12h11" />
+          <path d="M9 18h11" />
+          <path d="M4 6l1.5 1.5L7.5 5" />
+          <path d="M4 12l1.5 1.5L7.5 11" />
+          <circle cx="5.5" cy="18" r="1.2" fill="currentColor" stroke="none" />
         </svg>
       ),
     },

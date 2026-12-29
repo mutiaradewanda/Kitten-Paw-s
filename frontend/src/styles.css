@@ -2012,10 +2012,10 @@ button {
   bottom: 0;
   flex-shrink: 0;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   align-items: center;
   min-height: 66px;
-  padding: 4px 10px;
+  padding: 4px 6px;
   background: #ffffff;
   border-top: 1px solid rgba(61, 53, 48, 0.06);
   z-index: 10;
@@ -2057,7 +2057,7 @@ button {
 
 .nav-icon-stage {
   position: relative;
-  width: 56px;
+  width: 50px;
   height: 44px;
   display: inline-flex;
   align-items: center;
@@ -2075,8 +2075,8 @@ button {
 }
 
 .nav-paw-svg {
-  width: 54px;
-  height: 46px;
+  width: 48px;
+  height: 42px;
 }
 
 .nav-paw-hover {
@@ -2251,4 +2251,140 @@ button {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
   }
+}
+
+/* ================= TASKS SCREEN (TUGAS & RIWAYAT) ================= */
+.tasks-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 10px 18px 24px;
+}
+
+.tasks-add-card,
+.tasks-section-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tasks-history-card {
+  background: #faf6f3;
+}
+
+.tasks-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tasks-card-heading {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--ink-primary);
+  margin: 0;
+}
+
+.tasks-count-pill {
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  background: rgba(154, 102, 51, 0.14);
+  color: var(--caramel-text);
+  flex-shrink: 0;
+}
+
+.tasks-count-pill.is-done {
+  background: rgba(45, 138, 86, 0.14);
+  color: var(--done-green);
+}
+
+.tasks-card-item {
+  display: block;
+}
+
+.tasks-card-top {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tasks-card-actions {
+  width: 100%;
+  justify-content: space-between;
+  padding-top: 6px;
+  border-top: 1px dashed rgba(61, 53, 48, 0.1);
+}
+
+.tasks-icon-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.tasks-compact-btn {
+  min-width: auto;
+  min-height: 40px;
+  padding: 8px 18px;
+}
+
+.tasks-empty-state {
+  text-align: center;
+  padding: 12px 8px;
+}
+
+.tasks-empty-title {
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--ink-primary);
+}
+
+.tasks-empty-sub {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ink-secondary);
+}
+
+.task-desc-text {
+  margin: 2px 0 4px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ink-primary);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.task-desc-text.is-empty {
+  color: var(--ink-secondary);
+  font-style: italic;
+}
+
+.task-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.task-source-badge {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  background: #efe7e1;
+  color: var(--ink-secondary);
+}
+
+.tasks-field-gap {
+  margin-top: 8px;
+  display: block;
+}
+
+.tasks-desc-input {
+  min-height: 64px;
+  resize: vertical;
 }

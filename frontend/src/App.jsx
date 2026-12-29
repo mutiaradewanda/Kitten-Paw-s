@@ -6,6 +6,7 @@ import { HomeScreen } from './components/HomeScreen.jsx';
 import { DailyFormScreen } from './components/DailyFormScreen.jsx';
 import { CalendarScreen } from './components/CalendarScreen.jsx';
 import { NotesScreen } from './components/NotesScreen.jsx';
+import { TasksScreen } from './components/TasksScreen.jsx';
 import {
   checkAndSendReminders,
   registerServiceWorker,
@@ -92,6 +93,7 @@ export default function App() {
   const [calMonth, setCalMonth] = useState(initialWib.month);
   const [selectedDay, setSelectedDay] = useState(initialWib.day);
   const [monthTasks, setMonthTasks] = useState([]);
+  const [allTasks, setAllTasks] = useState([]);
   const [notes, setNotes] = useState([]);
 
   const [isLoading, setIsLoading] = useState(true);
@@ -121,6 +123,11 @@ export default function App() {
     setMonthTasks(res.tasks || []);
   }, []);
 
+  const refreshAllTasks = useCallback(async () => {
+    const res = await miawApi.getTasks();
+    setAllTasks(res.tasks || []);
+  }, []);
+
   const refreshNotes = useCallback(async () => {
     const res = await miawApi.getNotes();
     setNotes(res.notes || []);
@@ -133,6 +140,7 @@ export default function App() {
       await Promise.all([
         refreshHomeAndForm(),
         refreshCalendarTasks(calYear, calMonth),
+        refreshAllTasks(),
         refreshNotes(),
       ]);
     } catch (err) {
@@ -140,7 +148,7 @@ export default function App() {
     } finally {
       setIsLoading(false);
     }
-  }, [refreshHomeAndForm, refreshCalendarTasks, refreshNotes, calYear, calMonth]);
+  }, [refreshHomeAndForm, refreshCalendarTasks, refreshAllTasks, refreshNotes, calYear, calMonth]);
 
   useEffect(() => {
     registerServiceWorker().then(() => syncPushSubscription());
@@ -250,7 +258,10 @@ export default function App() {
       submission: res.submission,
     }));
     await refreshHomeAndForm();
-    await refreshCalendarTasks(calYear, calMonth);
+    await Promise.all([
+      refreshCalendarTasks(calYear, calMonth),
+      refreshAllTasks(),
+    ]);
     showToast('Form tersimpan! +1 Makanan Kucing ditambahkan');
   }
 
@@ -294,37 +305,39 @@ export default function App() {
 
   async function handleChangeTaskStatus(taskId, nextStatus) {
     setMonthTasks((prev) => prev.map((t) => (t.id === taskId ? { ...t, status: nextStatus } : t)));
+    setAllTasks((prev) => prev.map((t) => (t.id === taskId ? { ...t, status: nextStatus } : t)));
     try {
       await miawApi.updateTask(taskId, { status: nextStatus });
       const homeRes = await miawApi.getHome();
       setNotifications(homeRes.notifications || []);
       showToast(`Status tugas diubah menjadi "${nextStatus}"`);
     } catch (err) {
-      await refreshCalendarTasks(calYear, calMonth);
+      await Promise.all([refreshCalendarTasks(calYear, calMonth), refreshAllTasks()]);
       setErrorMessage(err.message);
     }
   }
 
-  async function handleUpdateTask(taskId, { title, deadlineDate, deadlineTime }) {
-    await miawApi.updateTask(taskId, { title, deadlineDate, deadlineTime });
-    await refreshCalendarTasks(calYear, calMonth);
+  async function handleUpdateTask(taskId, { title, description, deadlineDate, deadlineTime }) {
+    await miawApi.updateTask(taskId, { title, description, deadlineDate, deadlineTime });
+    await Promise.all([refreshCalendarTasks(calYear, calMonth), refreshAllTasks()]);
     const homeRes = await miawApi.getHome();
     setNotifications(homeRes.notifications || []);
     showToast('Tugas diperbarui');
   }
 
-  async function handleCreateTask({ title, deadlineDate, deadlineTime }) {
-    await miawApi.createTask({ title, deadlineDate, deadlineTime, status: 'Belum' });
-    await refreshCalendarTasks(calYear, calMonth);
+  async function handleCreateTask({ title, description, deadlineDate, deadlineTime }) {
+    await miawApi.createTask({ title, description, deadlineDate, deadlineTime, status: 'Belum' });
+    await Promise.all([refreshCalendarTasks(calYear, calMonth), refreshAllTasks()]);
     const homeRes = await miawApi.getHome();
     setNotifications(homeRes.notifications || []);
-    showToast('Tugas ditambahkan ke kalender');
+    showToast('Tugas ditambahkan');
   }
 
   async function handleDeleteTask(taskId) {
     try {
       await miawApi.deleteTask(taskId);
       setMonthTasks((prev) => prev.filter((t) => t.id !== taskId));
+      setAllTasks((prev) => prev.filter((t) => t.id !== taskId));
       const homeRes = await miawApi.getHome();
       setNotifications(homeRes.notifications || []);
       showToast('Tugas dihapus');
@@ -460,6 +473,16 @@ export default function App() {
                   onCreateNote={handleCreateNote}
                   onUpdateNote={handleUpdateNote}
                   onDeleteNote={handleDeleteNote}
+                />
+              )}
+
+              {activeTab === 'tasks' && (
+                <TasksScreen
+                  tasks={allTasks}
+                  onChangeTaskStatus={handleChangeTaskStatus}
+                  onCreateTask={handleCreateTask}
+                  onUpdateTask={handleUpdateTask}
+                  onDeleteTask={handleDeleteTask}
                 />
               )}
             </div>

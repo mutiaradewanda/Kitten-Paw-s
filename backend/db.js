@@ -112,6 +112,7 @@ export function initDatabase(dbPath = process.env.MIAW_DB_PATH || DEFAULT_DB_PAT
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       user_id TEXT NOT NULL DEFAULT 'default',
       title TEXT NOT NULL,
+      description TEXT,
       deadline_date TEXT NOT NULL,
       deadline_time TEXT,
       status TEXT NOT NULL DEFAULT 'Belum' CHECK (status IN ('Belum', 'Proses', 'Selesai')),
@@ -181,6 +182,9 @@ export function initDatabase(dbPath = process.env.MIAW_DB_PATH || DEFAULT_DB_PAT
   if (taskCols.length > 0 && !taskCols.some((col) => col.name === 'deadline_time')) {
     db.exec('ALTER TABLE tasks ADD COLUMN deadline_time TEXT;');
   }
+  if (taskCols.length > 0 && !taskCols.some((col) => col.name === 'description')) {
+    db.exec('ALTER TABLE tasks ADD COLUMN description TEXT;');
+  }
   const noteCols = db.prepare('PRAGMA table_info(notes)').all();
   if (noteCols.length > 0 && !noteCols.some((col) => col.name === 'user_id')) {
     db.exec("ALTER TABLE notes ADD COLUMN user_id TEXT NOT NULL DEFAULT 'default';");
@@ -240,6 +244,7 @@ export async function initPgDatabase(connectionString = process.env.DATABASE_URL
       id SERIAL PRIMARY KEY,
       user_id TEXT NOT NULL DEFAULT 'default',
       title TEXT NOT NULL,
+      description TEXT,
       deadline_date TEXT NOT NULL,
       deadline_time TEXT,
       status TEXT NOT NULL DEFAULT 'Belum' CHECK (status IN ('Belum', 'Proses', 'Selesai')),
@@ -248,6 +253,7 @@ export async function initPgDatabase(connectionString = process.env.DATABASE_URL
     );
 
     ALTER TABLE tasks ADD COLUMN IF NOT EXISTS deadline_time TEXT;
+    ALTER TABLE tasks ADD COLUMN IF NOT EXISTS description TEXT;
 
     CREATE TABLE IF NOT EXISTS notes (
       id SERIAL PRIMARY KEY,
